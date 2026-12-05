@@ -1,5 +1,6 @@
 import { android } from '../../app/android.js'
 import type { ReasoningEffort } from '../../elsewhere/models/types.js'
+import { officialReasoningEffort } from './reasoning.js'
 import {
   isLocalDateReminder,
   isToolResultOnlyUserContent,
@@ -165,6 +166,7 @@ export const serializeOfficialAnthropicBody = (body: CreateMessageRequest) => {
     system,
     messages,
     thinking,
+    reasoningEffort,
     tools,
     clientTools,
     safety_check,
@@ -173,12 +175,15 @@ export const serializeOfficialAnthropicBody = (body: CreateMessageRequest) => {
   const officialMessages = messages.filter(
     (message) => !(message.role === 'latest_reminder' && isLocalDateReminder(message.content))
   )
+  const officialEffort =
+    thinking.type === 'enabled' ? officialReasoningEffort(reasoningEffort) : undefined
   const base = {
     model,
     max_tokens,
     system,
     messages: officialMessages,
     thinking,
+    ...(officialEffort ? { output_config: { effort: officialEffort } } : {}),
     ...(safety_check ? { safety_check } : {}),
     ...(title ? { title } : {}),
   }

@@ -3,6 +3,7 @@ import {
   prependReminderToUserContent,
 } from '../../elsewhere/tools/systemTime.js'
 import type { ChatApiFormat } from './chatConfig.js'
+import { officialReasoningEffort } from './reasoning.js'
 import type {
   ClientToolUseBlockParam,
   CreateMessageRequest,
@@ -208,15 +209,18 @@ export const openAIRequest = (
   const thinkingEnabled = body.thinking.type === 'enabled'
   const customEffort =
     body.reasoningEffort && body.reasoningEffort !== 'auto' ? body.reasoningEffort : 'medium'
-  const deepSeekResponsesEffort =
-    body.reasoningEffort && body.reasoningEffort !== 'auto' ? body.reasoningEffort : 'high'
+  const officialEffort = thinkingEnabled ? officialReasoningEffort(body.reasoningEffort) : undefined
 
   if (format === 'chat') {
     return {
       ...common,
       messages: body.system ? [{ role: 'system', content: body.system }, ...messages] : messages,
       ...(deepSeek
-        ? { max_tokens: body.max_tokens, thinking: body.thinking }
+        ? {
+            max_tokens: body.max_tokens,
+            thinking: body.thinking,
+            ...(officialEffort ? { reasoning_effort: officialEffort } : {}),
+          }
         : {
             max_completion_tokens: body.max_tokens,
             ...(thinkingEnabled ? { reasoning_effort: customEffort } : {}),
@@ -231,7 +235,7 @@ export const openAIRequest = (
     ...(deepSeek
       ? {
           reasoning: {
-            effort: thinkingEnabled ? deepSeekResponsesEffort : 'none',
+            effort: thinkingEnabled ? (officialEffort ?? 'high') : 'none',
           },
         }
       : thinkingEnabled

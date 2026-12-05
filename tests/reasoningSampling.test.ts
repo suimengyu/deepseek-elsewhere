@@ -100,30 +100,103 @@ describe('Three-protocol reasoning effort serialization', () => {
     assert.equal('top_p' in disabled, false)
   })
 
-  it('preserves official DeepSeek protocol behavior without emitting temperature/top_p', () => {
+  it('maps official DeepSeek effort to low/high/max without emitting temperature/top_p', () => {
     const officialMsgEnabled = JSON.parse(serializeOfficialAnthropicBody(baseBody)) as Record<
       string,
       unknown
     >
     assert.deepEqual(officialMsgEnabled.thinking, { type: 'enabled' })
+    assert.equal('output_config' in officialMsgEnabled, false)
     assert.equal('reasoningEffort' in officialMsgEnabled, false)
     assert.equal('temperature' in officialMsgEnabled, false)
     assert.equal('top_p' in officialMsgEnabled, false)
 
-    const officialMsgDisabled = JSON.parse(
-      serializeOfficialAnthropicBody({ ...baseBody, thinking: { type: 'disabled' } })
+    const officialMsgLow = JSON.parse(
+      serializeOfficialAnthropicBody({ ...baseBody, reasoningEffort: 'low' })
     ) as Record<string, unknown>
+    assert.deepEqual(officialMsgLow.output_config, { effort: 'low' })
+
+    const officialMsgMedium = JSON.parse(
+      serializeOfficialAnthropicBody({ ...baseBody, reasoningEffort: 'medium' })
+    ) as Record<string, unknown>
+    assert.deepEqual(officialMsgMedium.output_config, { effort: 'high' })
+
+    const officialMsgHigh = JSON.parse(
+      serializeOfficialAnthropicBody({ ...baseBody, reasoningEffort: 'high' })
+    ) as Record<string, unknown>
+    assert.deepEqual(officialMsgHigh.output_config, { effort: 'max' })
+
+    const officialMsgDisabled = JSON.parse(
+      serializeOfficialAnthropicBody({
+        ...baseBody,
+        thinking: { type: 'disabled' },
+        reasoningEffort: 'high',
+      })
+    ) as Record<string, unknown>
+    assert.equal('output_config' in officialMsgDisabled, false)
     assert.equal('temperature' in officialMsgDisabled, false)
     assert.equal('top_p' in officialMsgDisabled, false)
+
+    const officialChatAuto = openAIRequest('chat', baseBody, true) as Record<string, unknown>
+    assert.equal('reasoning_effort' in officialChatAuto, false)
+
+    const officialChatLow = openAIRequest(
+      'chat',
+      { ...baseBody, reasoningEffort: 'low' },
+      true
+    ) as Record<string, unknown>
+    assert.equal(officialChatLow.reasoning_effort, 'low')
+
+    const officialChatMedium = openAIRequest(
+      'chat',
+      { ...baseBody, reasoningEffort: 'medium' },
+      true
+    ) as Record<string, unknown>
+    assert.equal(officialChatMedium.reasoning_effort, 'high')
+
+    const officialChatHigh = openAIRequest(
+      'chat',
+      { ...baseBody, reasoningEffort: 'high' },
+      true
+    ) as Record<string, unknown>
+    assert.equal(officialChatHigh.reasoning_effort, 'max')
+
+    const officialChatDisabled = openAIRequest(
+      'chat',
+      { ...baseBody, thinking: { type: 'disabled' }, reasoningEffort: 'high' },
+      true
+    ) as Record<string, unknown>
+    assert.equal('reasoning_effort' in officialChatDisabled, false)
 
     const officialRespAuto = openAIRequest('responses', baseBody, true) as Record<string, unknown>
     assert.deepEqual(officialRespAuto.reasoning, { effort: 'high' })
     assert.equal('temperature' in officialRespAuto, false)
     assert.equal('top_p' in officialRespAuto, false)
 
+    const officialRespLow = openAIRequest(
+      'responses',
+      { ...baseBody, reasoningEffort: 'low' },
+      true
+    ) as Record<string, unknown>
+    assert.deepEqual(officialRespLow.reasoning, { effort: 'low' })
+
+    const officialRespMedium = openAIRequest(
+      'responses',
+      { ...baseBody, reasoningEffort: 'medium' },
+      true
+    ) as Record<string, unknown>
+    assert.deepEqual(officialRespMedium.reasoning, { effort: 'high' })
+
+    const officialRespHigh = openAIRequest(
+      'responses',
+      { ...baseBody, reasoningEffort: 'high' },
+      true
+    ) as Record<string, unknown>
+    assert.deepEqual(officialRespHigh.reasoning, { effort: 'max' })
+
     const officialRespDisabled = openAIRequest(
       'responses',
-      { ...baseBody, thinking: { type: 'disabled' } },
+      { ...baseBody, thinking: { type: 'disabled' }, reasoningEffort: 'high' },
       true
     ) as Record<string, unknown>
     assert.deepEqual(officialRespDisabled.reasoning, { effort: 'none' })
