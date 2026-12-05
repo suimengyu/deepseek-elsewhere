@@ -283,6 +283,29 @@
   display: none;
 }
 
+.collapsedToggles .effortArrow {
+  display: none;
+}
+
+.effortValue {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+}
+
+.toggle.selected .effortValue {
+  color: inherit;
+}
+
+.effortArrow {
+  display: flex;
+  opacity: 0.65;
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
 .toggle {
   display: inline-flex;
   flex-shrink: 0;

@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { android } from '../../app/android.js'
 import { useAndroidBackInterception } from '../../app/useAndroidBackInterception.js'
 import {
+  IconChevronDownOutline14,
   IconCloseOutline16,
   IconGlobeLanguageOutline14,
   IconPaperclipOutline16,
@@ -14,7 +15,13 @@ import {
 import { supportsDeepSeekExtensions } from '../../services/api/chatConfig.js'
 import { setSearch, setThinking, useSettings } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
-import { editMessage, sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
+import {
+  editMessage,
+  sendMessage,
+  stopReply,
+  updateSessionReasoningEffort,
+  useChatStore,
+} from '../../services/chat/store.js'
 import {
   addDraftFiles,
   addEditFiles,
@@ -35,6 +42,7 @@ import {
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import { IconButton } from '../base/IconButton.js'
 import { AndroidCircle } from '../base/AndroidIcons.js'
+import { Menu } from '../base/Menu.js'
 import { Tooltip } from '../base/Tooltip.js'
 import { ensureApiKey, openSettings } from '../settings/settingsDialogState.js'
 import { DragMask, useFileDrop } from './DragMask.js'
@@ -55,6 +63,11 @@ import { LowBalanceBanner } from '../../elsewhere/LowBalanceBanner.js'
 import { isSearchEngineReady, useSearchToolsConfig } from '../../elsewhere/search/config.js'
 import { isAsrReady, useVoiceConfig } from '../../elsewhere/voice/config.js'
 import { useIsZh } from '../../elsewhere/text.js'
+import {
+  setDraftReasoningEffort,
+  useDraftSessionConfig,
+} from '../../elsewhere/models/sessionDrawerState.js'
+import type { ReasoningEffort } from '../../elsewhere/models/types.js'
 import { ToolConfirmationBar } from '../../elsewhere/tools/ToolConfirmationBar.js'
 import { openToolsDrawer, useActiveToolsCount } from '../../elsewhere/tools/toolsDrawerState.js'
 import toolsEntryStyles from '../../elsewhere/tools/ToolsEntry.module.css'
@@ -81,13 +94,25 @@ const DesktopToolsIcon16 = () => (
 
 const useVoiceMode = create<{ enabled: boolean }>(() => ({ enabled: false }))
 
+const EFFORT_OPTIONS: ReadonlyArray<{
+  value: ReasoningEffort | 'off'
+  zh: string
+  en: string
+}> = [
+  { value: 'off', zh: '关闭思考', en: 'Off' },
+  { value: 'auto', zh: '自动', en: 'Auto' },
+  { value: 'low', zh: '低', en: 'Low' },
+  { value: 'medium', zh: '中', en: 'Medium' },
+  { value: 'high', zh: '高', en: 'High' },
+]
+
 type ChatInputProps = {
   sessionId: string | null
   onAttachmentPanelChange?: (open: boolean) => void
   onPhotoSuggestionsChange?: (visible: boolean) => void
 }
 
-/** 输入框：自适应高度的文本框 + 文件 + 深度思考与智能搜索开关 + 语音输入 + 发送 / 停止 */
+/** 输入框：自适应高度的文本框 + 文件 + 思考强度菜单与智能搜索开关 + 语音输入 + 发送 / 停止 */
 export const ChatInput = memo(function ChatInput({
   sessionId,
   onAttachmentPanelChange,
@@ -154,9 +179,18 @@ const Input = ({
     (state) => sessionId !== null && Object.hasOwn(state.streaming, sessionId)
   )
   const thinking = useSettings((state) => state.thinking)
+  const draftReasoningEffort = useDraftSessionConfig((state) => state.reasoningEffort)
+  const sessionReasoningEffort = useChatStore((state) =>
+    sessionId === null ? undefined : (state.sessionCache[sessionId]?.reasoningEffort ?? 'auto')
+  )
+  const reasoningEffort: ReasoningEffort =
+    sessionId === null ? draftReasoningEffort : (sessionReasoningEffort ?? 'auto')
+  const effortSelection: ReasoningEffort | 'off' = thinking ? reasoningEffort : 'off'
+  const zh = useIsZh()
+  const effortOption = EFFORT_OPTIONS.find((option) => option.value === effortSelection)
+  const effortText = effortOption ? (zh ? effortOption.zh : effortOption.en) : ''
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
-  const zh = useIsZh()
   const search = useSettings((state) => state.search)
   const voiceConfig = useVoiceConfig((state) => state.config)
   const voiceAsrApiKey = useVoiceConfig((state) => state.secrets.asrApiKey)
@@ -682,20 +716,48 @@ const Input = ({
           )}
         </div>
         <div className={styles.functionRow}>
-          {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
+          {/* 思考强度菜单 / 智能搜索开关，tooltip 在按钮上方 */}
           <div ref={togglesRef} className={styles.toggles}>
-            <Tooltip content={t('deactivatedThinkTooltip')}>
-              <button
-                type="button"
-                className={clsx(styles.toggle, thinking && styles.selected)}
-                aria-label={t('thinkingSwitch')}
-                aria-pressed={thinking}
-                onClick={() => setThinking(!thinking)}
-              >
-                <IconThinkOutline14 />
-                <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
-              </button>
-            </Tooltip>
+            <Menu
+              selectedKey={effortSelection}
+              options={EFFORT_OPTIONS.map((option) => ({
+                key: option.value,
+                label: zh ? option.zh : option.en,
+                icon: <IconThinkOutline14 />,
+                onSelect: () => {
+                  if (option.value === 'off') {
+                    setThinking(false)
+                    return
+                  }
+                  setThinking(true)
+                  if (sessionId === null) {
+                    setDraftReasoningEffort(option.value)
+                  } else {
+                    updateSessionReasoningEffort(sessionId, option.value)
+                  }
+                },
+              }))}
+            >
+              {({ open, toggle }) => (
+                <button
+                  type="button"
+                  className={clsx(styles.toggle, thinking && styles.selected)}
+                  aria-label={`${zh ? '思考强度' : 'Reasoning effort'}: ${effortText}`}
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  onClick={toggle}
+                >
+                  <IconThinkOutline14 />
+                  <span className={styles.toggleLabel}>
+                    {zh ? '思考强度' : 'Reasoning effort'}
+                  </span>
+                  <span className={styles.effortValue}>{effortText}</span>
+                  <span className={styles.effortArrow} aria-hidden="true">
+                    <IconChevronDownOutline14 />
+                  </span>
+                </button>
+              )}
+            </Menu>
             <Tooltip content={t('deactivatedSearchTooltip')}>
               <button
                 type="button"
@@ -727,14 +789,7 @@ const Input = ({
                   size="xl"
                   tone="primary"
                   className={styles.androidToolButton}
-                  icon={
-                    <span className={toolsEntryStyles.androidAddWrap}>
-                      <AndroidCircle icon={showAttachments ? 'close' : 'add'} />
-                      {activeToolsCount > 0 && !showAttachments ? (
-                        <span className={toolsEntryStyles.androidDot} aria-hidden="true" />
-                      ) : null}
-                    </span>
-                  }
+                  icon={<AndroidCircle icon={showAttachments ? 'close' : 'add'} />}
                   aria-label={t(showAttachments ? 'close' : 'uploadFile')}
                   aria-expanded={showAttachments}
                   disabled={importingHistory}

@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useAnchoredPosition, useDismiss } from './anchored.js'
+import { IconCheckOutline16 } from './icons.js'
 import styles from './Menu.module.css'
 
 export type MenuOption = {
@@ -18,11 +19,14 @@ export const Menu = ({
   children,
   variant,
   anchorClassName,
+  selectedKey,
 }: {
   options: MenuOption[]
   children: (props: { open: boolean; toggle: () => void }) => ReactNode
   variant?: 'sidebar' | 'userMessage' | 'assistantMessage'
   anchorClassName?: string
+  /** 当前选中项，在菜单右侧显示勾选标记 */
+  selectedKey?: string
 }) => {
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
@@ -69,6 +73,11 @@ export const Menu = ({
                 >
                   <span className={styles.icon}>{option.icon}</span>
                   <span>{option.label}</span>
+                  {selectedKey === undefined ? null : (
+                    <span className={styles.check}>
+                      {option.key === selectedKey ? <IconCheckOutline16 /> : null}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>,
