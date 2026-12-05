@@ -63,6 +63,29 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure signing
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+            printf 'storePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/keystore.properties
+            chmod 600 android/app/release.jks android/keystore.properties
+            echo "variant=Release" >> "$GITHUB_OUTPUT"
+            echo "suffix=release" >> "$GITHUB_OUTPUT"
+            echo "apk=android/app/build/outputs/apk/release/app-arm64-v8a-release.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "variant=Debug" >> "$GITHUB_OUTPUT"
+            echo "suffix=debug" >> "$GITHUB_OUTPUT"
+            echo "apk=android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Verify
         run: |
           pnpm type
@@ -71,15 +94,15 @@ jobs:
 
       - name: Build arm64-v8a APK
         working-directory: android
-        run: ./gradlew :app:assembleDebug -Pabi=arm64-v8a --no-daemon --stacktrace
+        run: ./gradlew :app:assemble${{ steps.signing.outputs.variant }} -Pabi=arm64-v8a --no-daemon --stacktrace
 
       - name: Package release asset
         id: package
         run: |
           set -euo pipefail
           SAFE_TAG="$(printf '%s' "$TAG" | sed 's#[^A-Za-z0-9._-]#-#g')"
-          NAME="elsewhere-${SAFE_TAG}-arm64-v8a-debug.apk"
-          cp android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "$NAME"
+          NAME="elsewhere-${SAFE_TAG}-arm64-v8a-${{ steps.signing.outputs.suffix }}.apk"
+          cp "${{ steps.signing.outputs.apk }}" "$NAME"
           sha256sum "$NAME" > "$NAME.sha256"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
 
@@ -100,11 +123,13 @@ jobs:
         run: |
           set -euo pipefail
           NAME="${{ steps.package.outputs.name }}"
-          NOTES="arm64-v8a debug build from ${GITHUB_SHA}.
+          SIGNING="${{ steps.signing.outputs.suffix }}"
+          NOTES="arm64-v8a ${SIGNING} build from ${GITHUB_SHA}.
 
           - Commit: ${GITHUB_SHA}
+          - Signing: ${SIGNING} keystore.
           - Assets include the APK and its SHA-256 checksum.
-          - This build is debug-signed. Uninstall the official Elsewhere app before installing it."
+          - A new signing key cannot update an existing official or debug installation; uninstall the old app first and keep the keystore safe for future updates."
           PRERELEASE="$PRERELEASE_INPUT"
           if [ -z "$PRERELEASE" ]; then
             case "$TAG" in
