@@ -1,0 +1,121 @@
+name: Android arm64-v8a APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag. Leave empty to only build an artifact.'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark the release as a pre-release.'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.25.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify
+        run: |
+          pnpm type
+          pnpm lint
+          pnpm test
+
+      - name: Build arm64-v8a APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebug -Pabi=arm64-v8a --no-daemon --stacktrace
+
+      - name: Package release asset
+        id: package
+        run: |
+          set -euo pipefail
+          SAFE_TAG="$(printf '%s' "$TAG" | sed 's#[^A-Za-z0-9._-]#-#g')"
+          NAME="elsewhere-${SAFE_TAG}-arm64-v8a-debug.apk"
+          cp android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "$NAME"
+          sha256sum "$NAME" > "$NAME.sha256"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}
+            ${{ steps.package.outputs.name }}.sha256
+          retention-days: 7
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE_INPUT: ${{ github.event_name == 'workflow_dispatch' && toJSON(inputs.prerelease) || '' }}
+        run: |
+          set -euo pipefail
+          NAME="${{ steps.package.outputs.name }}"
+          NOTES="arm64-v8a debug build from ${GITHUB_SHA}.
+
+          - Commit: ${GITHUB_SHA}
+          - Assets include the APK and its SHA-256 checksum.
+          - This build is debug-signed. Uninstall the official Elsewhere app before installing it."
+          PRERELEASE="$PRERELEASE_INPUT"
+          if [ -z "$PRERELEASE" ]; then
+            case "$TAG" in
+              *-*) PRERELEASE=true ;;
+              *) PRERELEASE=false ;;
+            esac
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$NAME" "$NAME.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            ARGS=(--target "$GITHUB_SHA" --title "$TAG" --notes "$NOTES")
+            if [ "$PRERELEASE" = "true" ]; then ARGS+=(--prerelease); fi
+            gh release create "$TAG" "$NAME" "$NAME.sha256" "${ARGS[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
