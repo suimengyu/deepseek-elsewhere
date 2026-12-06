@@ -62,7 +62,7 @@ import { ContextRing } from '../../elsewhere/ContextRing.js'
 import { LowBalanceBanner } from '../../elsewhere/LowBalanceBanner.js'
 import { isSearchEngineReady, useSearchToolsConfig } from '../../elsewhere/search/config.js'
 import { isAsrReady, useVoiceConfig } from '../../elsewhere/voice/config.js'
-import { useIsZh } from '../../elsewhere/text.js'
+import { useIsZh, zt } from '../../elsewhere/text.js'
 import {
   setDraftReasoningEffort,
   useDraftSessionConfig,
@@ -186,9 +186,9 @@ const Input = ({
   const reasoningEffort: ReasoningEffort =
     sessionId === null ? draftReasoningEffort : (sessionReasoningEffort ?? 'auto')
   const effortSelection: ReasoningEffort | 'off' = thinking ? reasoningEffort : 'off'
-  const zh = useIsZh()
+  useIsZh()
   const effortOption = EFFORT_OPTIONS.find((option) => option.value === effortSelection)
-  const effortText = effortOption ? (zh ? effortOption.zh : effortOption.en) : ''
+  const effortText = effortOption ? zt(effortOption.zh, effortOption.en) : ''
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
@@ -722,7 +722,7 @@ const Input = ({
               selectedKey={effortSelection}
               options={EFFORT_OPTIONS.map((option) => ({
                 key: option.value,
-                label: zh ? option.zh : option.en,
+                label: zt(option.zh, option.en),
                 icon: <IconThinkOutline14 />,
                 onSelect: () => {
                   if (option.value === 'off') {
@@ -742,14 +742,14 @@ const Input = ({
                 <button
                   type="button"
                   className={clsx(styles.toggle, thinking && styles.selected)}
-                  aria-label={`${zh ? '思考强度' : 'Reasoning effort'}: ${effortText}`}
+                  aria-label={`${zt('思考强度', 'Reasoning effort')}: ${effortText}`}
                   aria-haspopup="menu"
                   aria-expanded={open}
                   onClick={toggle}
                 >
                   <IconThinkOutline14 />
                   <span className={styles.toggleLabel}>
-                    {zh ? '思考强度' : 'Reasoning effort'}
+                    {zt('思考强度', 'Reasoning effort')}
                   </span>
                   <span className={styles.effortValue}>{effortText}</span>
                   <span className={styles.effortArrow} aria-hidden="true">
@@ -769,9 +769,7 @@ const Input = ({
                   setSearch(next)
                   if (next && usingExternalSearch && !searchEngineReady) {
                     showToast(
-                      zh
-                        ? '请先在「设置 → 联网搜索与工具」配置搜索引擎'
-                        : 'Configure a search engine in Settings → Web Search & Tools'
+                      zt('请先在「设置 → 联网搜索与工具」配置搜索引擎', 'Configure a search engine in Settings → Web Search & Tools')
                     )
                   }
                 }}
