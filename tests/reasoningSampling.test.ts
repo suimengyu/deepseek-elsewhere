@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   ApiError,
   customMessagesRequest,
+  isUnsupportedMaxTokensError,
   isUnsupportedThinkingParamError,
   resolveAnthropicThinkingBudget,
   serializeOfficialAnthropicBody,
@@ -75,6 +76,18 @@ describe('Three-protocol reasoning effort serialization', () => {
     assert.equal('reasoning_effort' in disabled, false)
     assert.equal('temperature' in disabled, false)
     assert.equal('top_p' in disabled, false)
+  })
+
+  it('allows custom chat requests to select the max token field', () => {
+    const maxTokens = openAIRequest('chat', baseBody, false, {
+      maxTokensField: 'max_tokens',
+    }) as Record<string, unknown>
+    assert.equal(maxTokens.max_tokens, 4096)
+    assert.equal('max_completion_tokens' in maxTokens, false)
+
+    const maxCompletionTokens = openAIRequest('chat', baseBody, false) as Record<string, unknown>
+    assert.equal(maxCompletionTokens.max_completion_tokens, 4096)
+    assert.equal('max_tokens' in maxCompletionTokens, false)
   })
 
   it('serializes OpenAI Responses reasoning object and omits temperature/top_p', () => {
@@ -235,6 +248,29 @@ describe('Three-protocol reasoning effort serialization', () => {
     )
     assert.equal(
       isUnsupportedThinkingParamError(new ApiError('http', 'reasoning_effort', 500)),
+      false
+    )
+  })
+
+  it('detects 400 errors pointing to the unsupported max token field', () => {
+    assert.equal(
+      isUnsupportedMaxTokensError(
+        new ApiError(
+          'http',
+          "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+          400
+        )
+      ),
+      true
+    )
+    assert.equal(
+      isUnsupportedMaxTokensError(
+        new ApiError('http', 'Unrecognized request argument supplied: max_completion_tokens', 400)
+      ),
+      true
+    )
+    assert.equal(
+      isUnsupportedMaxTokensError(new ApiError('http', 'max_tokens', 500)),
       false
     )
   })
