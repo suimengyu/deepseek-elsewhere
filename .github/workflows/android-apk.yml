@@ -13,7 +13,7 @@ on:
       prerelease:
         description: 'Mark the release as a pre-release.'
         required: false
-        default: true
+        default: false
         type: boolean
 
 permissions:
@@ -133,7 +133,7 @@ jobs:
           PRERELEASE="$PRERELEASE_INPUT"
           if [ -z "$PRERELEASE" ]; then
             case "$TAG" in
-              *-*) PRERELEASE=true ;;
+              *-rc*|*-beta*|*-alpha*|*-pre*|*-test*) PRERELEASE=true ;;
               *) PRERELEASE=false ;;
             esac
           fi
