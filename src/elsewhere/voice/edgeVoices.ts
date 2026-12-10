@@ -1,4 +1,3 @@
-import { zt } from '../text.js'
 import { create } from 'zustand'
 import { fetchAndroidEdgeVoices } from '../../app/android.js'
 import type { Locale } from '../../i18n/locale.js'

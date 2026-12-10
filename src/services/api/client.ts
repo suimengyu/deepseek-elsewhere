@@ -201,6 +201,8 @@ export const serializeOfficialAnthropicBody = (body: CreateMessageRequest) => {
         ),
       }
     })
+  const officialEffort =
+    thinking.type === 'enabled' ? officialReasoningEffort(reasoningEffort) : undefined
   const base = {
     model,
     max_tokens,

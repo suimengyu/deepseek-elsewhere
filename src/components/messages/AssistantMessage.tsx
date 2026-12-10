@@ -1,4 +1,3 @@
-import { useIsZh, zt } from '../../elsewhere/text.js'
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'

@@ -1,6 +1,5 @@
 import { pickText } from '../../elsewhere/text.js'
 import { isTranslationKey, translate } from '../../i18n/index.js'
-import { zt } from '../../elsewhere/text.js'
 import { classifyStatus } from '../api/errors.js'
 import { useSettings } from '../settings.js'
 import type { AssistantMessage } from './types.js'

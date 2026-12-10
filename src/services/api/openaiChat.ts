@@ -220,8 +220,7 @@ export const openAIRequest = (
   const thinkingEnabled = body.thinking.type === 'enabled'
   const customEffort =
     body.reasoningEffort && body.reasoningEffort !== 'auto' ? body.reasoningEffort : 'medium'
-  const deepSeekResponsesEffort =
-    body.reasoningEffort && body.reasoningEffort !== 'auto' ? body.reasoningEffort : 'high'
+  const officialEffort = thinkingEnabled ? officialReasoningEffort(body.reasoningEffort) : undefined
   const maxTokensField = options.maxTokensField ?? 'max_completion_tokens'
 
   if (format === 'chat') {
@@ -368,7 +367,6 @@ const readChatChunk = (payload: Record<string, unknown>): OpenAIFrame => {
           ...(explicitIndex !== undefined ? { index: explicitIndex } : {}),
           id,
           name,
-          index: idx,
           argumentsDelta,
           ...(hasExtraContent ? { extraContent } : {}),
         })

@@ -1,4 +1,3 @@
-import { Converter } from 'opencc-js'
 import { android } from '../app/android.js'
 import { useSettings, type Locale } from '../services/settings.js'
 import zhHantMessages from './i18n/zhHant.json' with { type: 'json' }

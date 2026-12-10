@@ -537,7 +537,7 @@ describe('Client tool loop', () => {
     const previousLocale = useSettings.getState().locale
     useSettings.setState({ locale: 'zh-CN' })
     try {
-      const title = getClientToolsAreaTitle(view, false, 8000, true)
+      const title = getClientToolsAreaTitle(view, false, 8000, true, 'zh-CN')
       assert.equal(title, '已思考与检索（用时 6 秒 · 2 步）')
     } finally {
       useSettings.setState({ locale: previousLocale })
