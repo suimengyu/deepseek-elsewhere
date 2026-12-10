@@ -8,11 +8,18 @@ import {
 } from '../../elsewhere/tools/systemTime.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { CHAT_API_PATHS, type ChatConfig } from './chatConfig.js'
-import { createOpenAIStreamAdapter, openAIRequest, readOpenAIFrame } from './openaiChat.js'
+import { matchesContextOverflow } from './contextOverflow.js'
+import {
+  createOpenAIStreamAdapter,
+  openAIRequest,
+  readOpenAIFrame,
+  type MaxTokensField,
+} from './openaiChat.js'
 import { readMessageEvent } from './parseEvent.js'
 import { readServerSentEvents } from './sse.js'
 import type {
   ApiErrorBody,
+  AssistantBlockParam,
   CreateMessageRequest,
   FileObject,
   FilePurpose,
@@ -172,11 +179,28 @@ export const serializeOfficialAnthropicBody = (body: CreateMessageRequest) => {
     safety_check,
     title,
   } = body
-  const officialMessages = messages.filter(
-    (message) => !(message.role === 'latest_reminder' && isLocalDateReminder(message.content))
-  )
-  const officialEffort =
-    thinking.type === 'enabled' ? officialReasoningEffort(reasoningEffort) : undefined
+  const officialMessages = messages
+    .filter(
+      (message) => !(message.role === 'latest_reminder' && isLocalDateReminder(message.content))
+    )
+    .map((message) => {
+      if (message.role !== 'assistant') {
+        return message
+      }
+      return {
+        ...message,
+        content: message.content.map((block) =>
+          block.type === 'tool_use'
+            ? {
+                type: 'tool_use' as const,
+                id: block.id,
+                name: block.name,
+                input: block.input,
+              }
+            : block
+        ),
+      }
+    })
   const base = {
     model,
     max_tokens,
@@ -218,14 +242,17 @@ const openMessageStream = (apiKey: string, body: CreateMessageRequest, signal: A
   })
 
 const DEEPSEEK_EXTENSION_UNAVAILABLE =
-  /\b(?:server-side tool calls|deepseek_web_search|deepseek_read_url|title generation)\b.*\bunavailable for model\b/i
+  /\b(?:latest_reminder|server-side tool calls|deepseek_web_search|deepseek_read_url|title generation)\b.*\bunavailable for model\b/i
 
 const DEEPSEEK_EXTENSION_INPUT_TOO_LONG =
   /\buser input too long, \d+ tokens exceeds max 32768 tokens\b/i
 
-const stripDeepSeekExtensions = (
+export const stripDeepSeekExtensions = (
   body: CreateMessageRequest,
-  stripClientTools = false
+  {
+    stripClientTools = false,
+    stripLatestReminder = false,
+  }: { stripClientTools?: boolean; stripLatestReminder?: boolean } = {}
 ): CreateMessageRequest => {
   const keepToolBlocks = !stripClientTools && Boolean(body.clientTools?.length)
   return {
@@ -234,24 +261,26 @@ const stripDeepSeekExtensions = (
     ...(stripClientTools ? { clientTools: undefined } : {}),
     safety_check: undefined,
     title: undefined,
-    messages: body.messages.map((message) => {
-      if (message.role !== 'assistant') {
-        return message
-      }
-      return {
-        ...message,
-        content: message.content.filter(
-          (block) =>
-            block.type === 'text' ||
-            block.type === 'thinking' ||
-            (keepToolBlocks && block.type === 'tool_use')
-        ),
-      }
-    }),
+    messages: body.messages
+      .filter((message) => !(stripLatestReminder && message.role === 'latest_reminder'))
+      .map((message) => {
+        if (message.role !== 'assistant') {
+          return message
+        }
+        return {
+          ...message,
+          content: message.content.filter(
+            (block) =>
+              block.type === 'text' ||
+              block.type === 'thinking' ||
+              (keepToolBlocks && block.type === 'tool_use')
+          ),
+        }
+      }),
   }
 }
 
-const withDeepSeekExtensionsFallback = (
+export const withDeepSeekExtensionsFallback = (
   body: CreateMessageRequest,
   send: (requestBody: CreateMessageRequest) => Promise<Response>,
   onExtensionsFallback?: () => void
@@ -265,15 +294,22 @@ const withDeepSeekExtensionsFallback = (
       error instanceof ApiError &&
       error.status === 400 &&
       DEEPSEEK_EXTENSION_UNAVAILABLE.test(error.message)
+    const hasLatestReminder = body.messages.some((message) => message.role === 'latest_reminder')
     const hasStrippableFields =
       Boolean(body.tools?.length || body.safety_check || body.title?.enabled) ||
-      (inputTooLong && Boolean(body.clientTools?.length))
+      (inputTooLong && Boolean(body.clientTools?.length)) ||
+      (extensionUnavailable && hasLatestReminder)
     if (!hasStrippableFields || !(inputTooLong || extensionUnavailable)) {
       throw error
     }
     onExtensionsFallback?.()
     // 扩展模式在生成前被拒绝时，用同一协议的基础模式发送同一上下文。
-    return send(stripDeepSeekExtensions(body, inputTooLong))
+    return send(
+      stripDeepSeekExtensions(body, {
+        stripClientTools: inputTooLong,
+        stripLatestReminder: extensionUnavailable,
+      })
+    )
   })
 
 /**
@@ -383,17 +419,106 @@ export const isUnsupportedThinkingParamError = (error: unknown): boolean => {
   )
 }
 
-export const isUnsupportedMaxTokensError = (error: unknown): boolean => {
+const MAX_TOKENS_VALUE_ERROR =
+  /\b(?:exceeds?|greater than|less than|at most|at least|between|out of range|too (?:large|big|small|high|low)|maximum (?:allowed|is)|minimum (?:allowed|is)|must be|should be|cannot exceed|invalid value|integer|positive|negative)\b|[<>]=?/i
+
+const MAX_TOKENS_UNSUPPORTED_FIELD =
+  /\b(?:unsupported|unknown|unrecognized|not (?:allowed|supported|permitted|available|recognized)|does not support|extra inputs? are not permitted|additional properties are not allowed)\b|\bunexpected\b.*\b(?:argument|field|param|parameter|property)\b/i
+
+export const isUnsupportedMaxTokensFieldError = (
+  error: unknown,
+  sentField: MaxTokensField
+): boolean => {
   if (!(error instanceof ApiError) || error.status !== 400) {
     return false
   }
-  const message = error.message
-  return (
-    /max_(?:completion_)?tokens/i.test(message) &&
-    /(?:unsupported|unknown|unrecognized|invalid|not\s+(?:allowed|supported|permitted|available)|extra|unexpected|param|field|argument)/i.test(
-      message
-    )
-  )
+  const { code, message } = error
+  if (matchesContextOverflow(code, message)) {
+    return false
+  }
+  const fieldPattern = sentField === 'max_tokens' ? /\bmax_tokens\b/i : /\bmax_completion_tokens\b/i
+  if (!fieldPattern.test(message) || MAX_TOKENS_VALUE_ERROR.test(message)) {
+    return false
+  }
+  return MAX_TOKENS_UNSUPPORTED_FIELD.test(message)
+}
+
+const MAX_TOKENS_CACHE_LIMIT = 256
+const maxTokensFieldCache = new Map<string, MaxTokensField>()
+
+const maxTokensCacheKey = (endpoint: string, model: string) => `${endpoint}\0${model}`
+
+const rememberMaxTokensField = (key: string, field: MaxTokensField) => {
+  if (maxTokensFieldCache.has(key)) {
+    maxTokensFieldCache.delete(key)
+  } else if (maxTokensFieldCache.size >= MAX_TOKENS_CACHE_LIMIT) {
+    const oldest = maxTokensFieldCache.keys().next().value
+    if (oldest !== undefined) {
+      maxTokensFieldCache.delete(oldest)
+    }
+  }
+  maxTokensFieldCache.set(key, field)
+}
+
+export const clearMaxTokensFieldCache = () => {
+  maxTokensFieldCache.clear()
+}
+
+export const openCustomChatWithFallback = async ({
+  config,
+  body,
+  signal,
+  deepSeek,
+  openAttempt,
+}: {
+  config: Pick<ChatConfig, 'endpoint' | 'format'>
+  body: CreateMessageRequest
+  signal: AbortSignal
+  deepSeek: boolean
+  openAttempt: (
+    requestBody: CreateMessageRequest,
+    maxTokensField: MaxTokensField
+  ) => Promise<Response>
+}): Promise<Response> => {
+  const cacheKey = maxTokensCacheKey(config.endpoint, body.model)
+  const canSwapMaxTokens = !deepSeek && config.format === 'chat'
+  let maxTokensField: MaxTokensField = canSwapMaxTokens
+    ? (maxTokensFieldCache.get(cacheKey) ?? 'max_completion_tokens')
+    : 'max_completion_tokens'
+  let requestBody = body
+  let maxTokensFallback = false
+  let thinkingFallback = false
+
+  for (;;) {
+    try {
+      return await openAttempt(requestBody, maxTokensField)
+    } catch (error) {
+      if (
+        canSwapMaxTokens &&
+        !maxTokensFallback &&
+        !signal.aborted &&
+        isUnsupportedMaxTokensFieldError(error, maxTokensField)
+      ) {
+        maxTokensFallback = true
+        maxTokensField =
+          maxTokensField === 'max_completion_tokens' ? 'max_tokens' : 'max_completion_tokens'
+        rememberMaxTokensField(cacheKey, maxTokensField)
+        continue
+      }
+      if (
+        !deepSeek &&
+        !thinkingFallback &&
+        requestBody.thinking.type === 'enabled' &&
+        !signal.aborted &&
+        isUnsupportedThinkingParamError(error)
+      ) {
+        thinkingFallback = true
+        requestBody = { ...requestBody, thinking: { type: 'disabled' } }
+        continue
+      }
+      throw error
+    }
+  }
 }
 
 export const customMessagesRequest = ({
@@ -419,11 +544,21 @@ export const customMessagesRequest = ({
     }
     if (message.role === 'assistant') {
       pendingReminder = undefined
-      const content = message.content.filter((block) => {
-        if (block.type === 'text' || block.type === 'tool_use') {
-          return true
+      const content = message.content.flatMap<AssistantBlockParam>((block) => {
+        if (block.type === 'text') {
+          return [block]
         }
-        return block.type === 'thinking' && Boolean(block.signature)
+        if (block.type === 'tool_use') {
+          return [
+            {
+              type: 'tool_use',
+              id: block.id,
+              name: block.name,
+              input: block.input,
+            },
+          ]
+        }
+        return block.type === 'thinking' && block.signature ? [block] : []
       })
       if (content.length) {
         serializedMessages.push({ ...message, content })
@@ -574,8 +709,7 @@ async function* streamCompatibleMessage(
   onExtensionsFallback?: () => void
 ): AsyncGenerator<MessageStreamEvent> {
   const { endpoint, format, apiKey } = config
-  let maxTokensField: 'max_tokens' | 'max_completion_tokens' = 'max_tokens'
-  const serialize = (requestBody: CreateMessageRequest) =>
+  const serialize = (requestBody: CreateMessageRequest, maxTokensField: MaxTokensField) =>
     JSON.stringify(
       format === 'messages'
         ? customMessagesRequest(requestBody)
@@ -583,7 +717,7 @@ async function* streamCompatibleMessage(
     )
   signal.throwIfAborted()
   let activeNative: ReturnType<typeof openAndroidChat> | undefined
-  const send = (requestBody: CreateMessageRequest) =>
+  const send = (requestBody: CreateMessageRequest, maxTokensField: MaxTokensField) =>
     request(endpoint, {
       method: 'POST',
       headers: {
@@ -601,15 +735,23 @@ async function* streamCompatibleMessage(
             ? { Authorization: `Bearer ${apiKey}` }
             : {}),
       },
-      body: serialize(requestBody),
+      body: serialize(requestBody, maxTokensField),
       credentials: 'omit',
       redirect: 'error',
       signal,
     })
 
-  const openAttempt = async (requestBody: CreateMessageRequest): Promise<Response> => {
+  const openAttempt = async (
+    requestBody: CreateMessageRequest,
+    maxTokensField: MaxTokensField
+  ): Promise<Response> => {
     if (android && !deepSeek) {
-      const attempt = openAndroidChat(android, config, serialize(requestBody), signal)
+      const attempt = openAndroidChat(
+        android,
+        config,
+        serialize(requestBody, maxTokensField),
+        signal
+      )
       activeNative = attempt
       const res = await attempt.response
       if (!res.ok) {
@@ -623,45 +765,22 @@ async function* streamCompatibleMessage(
       return res
     }
     return deepSeek
-      ? withDeepSeekExtensionsFallback(requestBody, send, onExtensionsFallback)
-      : send(requestBody)
+      ? withDeepSeekExtensionsFallback(
+          requestBody,
+          (fallbackBody) => send(fallbackBody, maxTokensField),
+          onExtensionsFallback
+        )
+      : send(requestBody, maxTokensField)
   }
 
   try {
-    let requestBody = body
-    let maxTokensFallback = false
-    let thinkingFallback = false
-    let response: Response
-    for (;;) {
-      try {
-        response = await openAttempt(requestBody)
-        break
-      } catch (error) {
-        if (
-          !deepSeek &&
-          format === 'chat' &&
-          !maxTokensFallback &&
-          !signal.aborted &&
-          isUnsupportedMaxTokensError(error)
-        ) {
-          maxTokensFallback = true
-          maxTokensField = 'max_completion_tokens'
-          continue
-        }
-        if (
-          !deepSeek &&
-          !thinkingFallback &&
-          requestBody.thinking.type === 'enabled' &&
-          !signal.aborted &&
-          isUnsupportedThinkingParamError(error)
-        ) {
-          thinkingFallback = true
-          requestBody = { ...requestBody, thinking: { type: 'disabled' } }
-          continue
-        }
-        throw error
-      }
-    }
+    const response = await openCustomChatWithFallback({
+      config,
+      body,
+      signal,
+      deepSeek,
+      openAttempt,
+    })
     if (!response.ok) {
       throw await readErrorResponse(response, 'http', `HTTP ${response.status}`)
     }

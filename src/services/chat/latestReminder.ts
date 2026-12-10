@@ -5,7 +5,7 @@ import { formatDate } from '../../utils/format.js'
 
 /**
  * latest_reminder 只接受 DeepSeek 文档列出的语言名，且必须用该语言自身书写。
- * 应用 locale 里带有地区/书写变体，需要收敛到接口认识的名字。
+ * 应用 locale 里带有地区或书写变体，需要收敛到接口认识的名字。
  */
 const REMINDER_LANGUAGE: Partial<Record<Locale, string>> = {
   'zh-CN': '中文',
@@ -18,11 +18,14 @@ const REMINDER_LANGUAGE: Partial<Record<Locale, string>> = {
   'es-US': 'español',
   az: 'Azərbaycanca',
   kk: 'қазақтілі',
+  vi: 'TiếngViệt',
   nb: 'English',
 }
 
-const reminderLanguage = (locale: Locale): string =>
-  REMINDER_LANGUAGE[locale] ?? localeLabels[locale]
+/** 缺少官方对应语言的 locale 回退到英文，星期和地名同步按该语言格式化。 */
+const REMINDER_LOCALE_FALLBACK: Partial<Record<Locale, Locale>> = {
+  nb: 'en-US',
+}
 
 const locationName = (location: UserLocation | null, locale: Locale): string => {
   if (!location) {
@@ -41,11 +44,12 @@ export const createLatestReminder = (
   { locale, location }: { locale: Locale; location: UserLocation | null },
   now = new Date()
 ): string => {
+  const formatLocale = REMINDER_LOCALE_FALLBACK[locale] ?? locale
   return [
     formatDate(now),
-    new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(now),
-    locationName(location, locale),
+    new Intl.DateTimeFormat(formatLocale, { weekday: 'long' }).format(now),
+    locationName(location, formatLocale),
     'Web',
-    reminderLanguage(locale),
+    REMINDER_LANGUAGE[locale] ?? localeLabels[locale],
   ].join(',')
 }

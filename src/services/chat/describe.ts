@@ -1,6 +1,8 @@
+import { pickText } from '../../elsewhere/text.js'
 import { isTranslationKey, translate } from '../../i18n/index.js'
 import { zt } from '../../elsewhere/text.js'
 import { classifyStatus } from '../api/errors.js'
+import { useSettings } from '../settings.js'
 import type { AssistantMessage } from './types.js'
 
 export type Notice = {
@@ -9,6 +11,8 @@ export type Notice = {
   presentation?: 'response'
   /** 需要用户处理的问题附带的操作 */
   action?: 'apiKey' | 'topUp'
+  /** 错误或诊断提示不应被复制按钮当作助手正文复制。 */
+  copyable?: boolean
 }
 
 const getTemplateText = (reply: AssistantMessage) =>
@@ -60,28 +64,30 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
   const hasText = reply.blocks.some(
     (block) => block.type === 'text' && block.text.trim() && !block.isTemplate
   )
-  const hasToolActivity = reply.blocks.some(
-    (block) =>
-      block.type === 'client_tool_call' ||
-      block.type === 'server_tool_use' ||
-      block.type === 'web_search_tool_result' ||
-      block.type === 'web_fetch_tool_result'
-  )
   const hasThinking = reply.blocks.some(
     (block) => block.type === 'thinking' && block.thinking.trim()
   )
-  if (reply.status === 'done' && hasThinking && !hasText && !hasToolActivity) {
+  const hasActiveTool = reply.blocks.some(
+    (block) =>
+      block.type === 'client_tool_call' &&
+      (block.status === 'running' || block.status === 'awaiting_confirmation')
+  )
+  if (reply.status === 'done' && hasThinking && !hasText && !hasActiveTool) {
+    const { locale } = useSettings.getState()
     return {
       text:
         reply.stopReason === 'max_tokens'
-          ? zt(
-              '模型在思考階段用盡輸出上限，沒有產生正文。請提高輸出上限或降低思考強度。',
-              'The model used the entire output limit while thinking and produced no answer. Increase the output limit or lower the reasoning effort.'
+          ? pickText(
+              locale,
+              '模型在思考阶段用尽输出上限，没有生成正文，可尝试关闭深度思考或降低思考强度后重试。',
+              'The model reached the output limit while thinking and produced no answer. Try disabling thinking or lowering the reasoning effort.'
             )
-          : zt(
-              '模型只返回了思考內容，沒有產生正文。',
-              'The model returned reasoning only and produced no answer.'
+          : pickText(
+              locale,
+              '模型只返回了思考内容，没有生成正文。',
+              'The model returned thinking only and produced no answer.'
             ),
+      copyable: false,
     }
   }
   return null

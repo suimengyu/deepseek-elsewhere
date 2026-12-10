@@ -1,7 +1,9 @@
 import { zt } from '../text.js'
 import { create } from 'zustand'
 import { android } from '../../app/android.js'
+import type { Locale } from '../../i18n/locale.js'
 import type { TtsVoice } from '../../services/api/speech.js'
+import { pickText, resolveLocale } from '../text.js'
 import { useModelProviders } from '../models/config.js'
 import { normalizeProviderBaseUrl } from '../models/fetchModels.js'
 import type { ModelProviderConfig } from '../models/types.js'
@@ -649,22 +651,29 @@ export const isAsrReady = (
   }
 }
 
-export const getAsrSummaryLabel = (config: VoiceConfig, zh: boolean): string => {
+export const getAsrSummaryLabel = (
+  config: VoiceConfig,
+  localeOrZh: Locale | boolean
+): string => {
+  const locale = resolveLocale(localeOrZh)
   switch (config.asrProvider) {
     case 'deepseek':
       return 'DeepSeek'
     case 'system':
-      return zt('系统识别', 'System')
+      return pickText(locale, '系统识别', 'System')
     case 'openai': {
       const preset = OPENAI_ASR_PRESETS[config.openaiAsr.presetId]
       return config.openaiAsr.presetId === 'custom'
-        ? zt('OpenAI 兼容', 'OpenAI-compatible')
-        : zh
-          ? preset.label
-          : preset.labelEn
+        ? pickText(locale, 'OpenAI 兼容', 'OpenAI-compatible')
+        : pickText(locale, preset.label, preset.labelEn)
     }
   }
 }
 
-export const getDeepSeekVoiceLabel = (voice: TtsVoice): string =>
-  voice === 'tide' ? (zt('暗潮', 'Tide')) : zt('海星', 'Stella')
+export const getDeepSeekVoiceLabel = (
+  voice: TtsVoice,
+  localeOrZh: Locale | boolean
+): string => {
+  const locale = resolveLocale(localeOrZh)
+  return voice === 'tide' ? pickText(locale, '暗潮', 'Tide') : pickText(locale, '海星', 'Stella')
+}

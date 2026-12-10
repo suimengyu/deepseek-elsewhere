@@ -237,6 +237,15 @@ export const runClientToolLoop = async ({
             entry.text += event.delta.text
           } else if (entry.kind === 'tool_use' && event.delta.type === 'input_json_delta') {
             entry.jsonBuffer += event.delta.partial_json
+          } else if (entry.kind === 'tool_use' && event.delta.type === 'tool_use_meta_delta') {
+            if (event.delta.id) {
+              entry.id = event.delta.id
+            }
+            if (event.delta.extraContent) {
+              entry.extraContent = entry.extraContent
+                ? { ...entry.extraContent, ...event.delta.extraContent }
+                : event.delta.extraContent
+            }
           }
         }
       } else if (event.type === 'message_start' && event.message.usage) {

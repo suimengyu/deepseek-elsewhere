@@ -34,6 +34,7 @@ import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { AndroidTextSelection } from './AndroidTextSelection.js'
 import { PythonCharts } from '../../elsewhere/python/PythonCharts.js'
+import { useText } from '../../elsewhere/text.js'
 import { useAttachmentProgress } from '../../elsewhere/attachments/progress.js'
 import { isTtsReady, useVoiceConfig } from '../../elsewhere/voice/config.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
@@ -78,7 +79,7 @@ export const AssistantMessage = memo(function AssistantMessage({
 }) {
   const t = useTranslate()
   const customEndpoint = useSettings((state) => Boolean(state.chatConfig.endpoint))
-  useIsZh()
+  const tx = useText()
   const attachmentProgress = useAttachmentProgress((state) => state.sessions[sessionId])
   const format = useSettings((state) => state.chatConfig.format)
   const deepSeekApiKey = useSettings((state) => state.apiKey)
@@ -94,15 +95,16 @@ export const AssistantMessage = memo(function AssistantMessage({
   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
     .filter(Boolean)
     .join('\n\n')
+  const copyableNotice = notice && notice.copyable !== false ? notice.text : undefined
   const copyText = useMemo(() => {
     if (!android) {
-      return responseText || notice?.text
+      return responseText || copyableNotice
     }
     if (responseText) {
       return formatAndroidCopyText(responseText) || responseText
     }
-    return notice?.text
-  }, [notice?.text, responseText])
+    return copyableNotice
+  }, [copyableNotice, responseText])
   const [selecting, setSelecting] = useState(false)
   const [selectionPoint, setSelectionPoint] = useState<{ x: number; y: number } | undefined>()
   const [menuOffset, setMenuOffset] = useState<{ x: number; y: number } | undefined>()
@@ -155,15 +157,31 @@ export const AssistantMessage = memo(function AssistantMessage({
   const progressText = attachmentProgress?.length
     ? attachmentProgress
         .map((item) => {
-          const count = item.current && item.total ? `（${item.current}/${item.total}）` : ''
-          const enCount = item.current && item.total ? ` (${item.current}/${item.total})` : ''
-          if (item.kind === 'slice') {return zt(`正在切分长图${count}`, `Slicing long image${enCount}`)}
-          if (item.kind === 'pdf_render') {
-            return zt(`正在渲染扫描页${count}`, `Rendering scanned pages${enCount}`)
+          const hasCount = Boolean(item.current && item.total)
+          const params = hasCount
+            ? { current: item.current ?? 0, total: item.total ?? 0 }
+            : undefined
+          if (item.kind === 'slice') {
+            return hasCount
+              ? tx(
+                  '正在切分长图（{current}/{total}）',
+                  'Slicing long image ({current}/{total})',
+                  params
+                )
+              : tx('正在切分长图', 'Slicing long image')
           }
-          return zt('正在提取 PDF 文本', 'Extracting PDF text')
+          if (item.kind === 'pdf_render') {
+            return hasCount
+              ? tx(
+                  '正在渲染扫描页（{current}/{total}）',
+                  'Rendering scanned pages ({current}/{total})',
+                  params
+                )
+              : tx('正在渲染扫描页', 'Rendering scanned pages')
+          }
+          return tx('正在提取 PDF 文本', 'Extracting PDF text')
         })
-        .join(zt('，', ', '))
+        .join(tx('，', ', '))
     : ''
   const hasClientTools = view.steps.some((step) => step.type === 'client_tool')
   const summaryEntry = `${message.id}-summary`

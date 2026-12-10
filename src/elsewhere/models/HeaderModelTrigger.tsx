@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { android } from '../../app/android.js'
 import { IconChevronDownOutline14 } from '../../components/base/icons.js'
 import { useChatStore } from '../../services/chat/store.js'
-import { useIsZh, zt } from '../text.js'
+import { useText } from '../text.js'
 import { resolveEffectivePrompt, useSystemPrompts } from '../prompts/config.js'
 import { useModelProviders } from './config.js'
 import { openModelDrawer, useDraftSessionConfig } from './sessionDrawerState.js'
@@ -31,9 +31,13 @@ const useCurrentTriggerSubtitle = (): string => {
 }
 
 export const HeaderModelTrigger = ({ title }: { title?: string }) => {
-  useIsZh()
+  const tx = useText()
   const subtitle = useCurrentTriggerSubtitle()
-  const ariaLabel = zt(`切换模型或会话设置（当前：${subtitle}）`, `Switch model or session settings (${subtitle})`)
+  const ariaLabel = tx(
+    '切换模型或会话设置（当前：{subtitle}）',
+    'Switch model or session settings ({subtitle})',
+    { subtitle }
+  )
 
   if (title === undefined) {
     return (
@@ -74,9 +78,13 @@ export const HeaderModelTrigger = ({ title }: { title?: string }) => {
 }
 
 export const DesktopModelTrigger = ({ className }: { className?: string }) => {
-  useIsZh()
+  const tx = useText()
   const subtitle = useCurrentTriggerSubtitle()
-  const ariaLabel = zt(`切换模型或会话设置（当前：${subtitle}）`, `Switch model or session settings (${subtitle})`)
+  const ariaLabel = tx(
+    '切换模型或会话设置（当前：{subtitle}）',
+    'Switch model or session settings ({subtitle})',
+    { subtitle }
+  )
 
   return (
     <button

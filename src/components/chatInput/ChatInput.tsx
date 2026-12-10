@@ -62,12 +62,7 @@ import { ContextRing } from '../../elsewhere/ContextRing.js'
 import { LowBalanceBanner } from '../../elsewhere/LowBalanceBanner.js'
 import { isSearchEngineReady, useSearchToolsConfig } from '../../elsewhere/search/config.js'
 import { isAsrReady, useVoiceConfig } from '../../elsewhere/voice/config.js'
-import { useIsZh, zt } from '../../elsewhere/text.js'
-import {
-  setDraftReasoningEffort,
-  useDraftSessionConfig,
-} from '../../elsewhere/models/sessionDrawerState.js'
-import type { ReasoningEffort } from '../../elsewhere/models/types.js'
+import { formatText, useText } from '../../elsewhere/text.js'
 import { ToolConfirmationBar } from '../../elsewhere/tools/ToolConfirmationBar.js'
 import { openToolsDrawer, useActiveToolsCount } from '../../elsewhere/tools/toolsDrawerState.js'
 import toolsEntryStyles from '../../elsewhere/tools/ToolsEntry.module.css'
@@ -135,7 +130,7 @@ const Input = ({
   onPhotoSuggestionsChange,
 }: ChatInputProps) => {
   const t = useTranslate()
-  const zhTools = useIsZh()
+  const tx = useText()
   const activeToolsCount = useActiveToolsCount()
   const draft = useDrafts((state) => state.drafts.get(sessionId) ?? EMPTY_DRAFT)
   const editing = useDrafts((state) =>
@@ -349,9 +344,11 @@ const Input = ({
       return ensureApiKey(true)
     }
     showToast(
-      settings.locale === 'zh-CN'
-        ? '请先在「设置 → 语音输入」完成配置'
-        : 'Configure voice input in Settings → Voice input'
+      formatText(
+        settings.locale,
+        '请先在「设置 → 语音输入」完成配置',
+        'Configure voice input in Settings → Voice input'
+      )
     )
     openSettings('voiceAsr')
     return false
@@ -485,9 +482,11 @@ const Input = ({
     const external = Boolean(settings.chatConfig.endpoint) || toolsState.useExternalOnOfficial
     if (settings.search && external && !isSearchEngineReady(toolsState, settings.apiKey)) {
       showToast(
-        settings.locale === 'zh-CN'
-          ? '请先在「设置 → 联网搜索与工具」配置搜索引擎'
-          : 'Configure a search engine in Settings → Web Search & Tools'
+        formatText(
+          settings.locale,
+          '请先在「设置 → 联网搜索与工具」配置搜索引擎',
+          'Configure a search engine in Settings → Web Search & Tools'
+        )
       )
       openSettings('tools')
       return false
@@ -769,7 +768,10 @@ const Input = ({
                   setSearch(next)
                   if (next && usingExternalSearch && !searchEngineReady) {
                     showToast(
-                      zt('请先在「设置 → 联网搜索与工具」配置搜索引擎', 'Configure a search engine in Settings → Web Search & Tools')
+                      tx(
+                        '请先在「设置 → 联网搜索与工具」配置搜索引擎',
+                        'Configure a search engine in Settings → Web Search & Tools'
+                      )
                     )
                   }
                 }}
@@ -842,7 +844,7 @@ const Input = ({
                       activeToolsCount > 0 ? toolsEntryStyles.webToolActive : undefined
                     }
                     icon={<DesktopToolsIcon16 />}
-                    tooltip={zhTools ? '工具' : 'Tools'}
+                    tooltip={tx('工具', 'Tools')}
                     disabled={importingHistory}
                     onClick={() => openToolsDrawer()}
                   />

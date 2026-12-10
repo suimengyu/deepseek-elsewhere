@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { useEffect, useRef, useState } from 'react'
-import { useIsZh, zt } from '../text.js'
+import { useText } from '../text.js'
 import {
   addMcpServer,
   getEnabledMcpToolsCount,
@@ -34,7 +34,7 @@ export const McpServerListView = ({
   onAdd: () => void
   onSelectServer: (serverId: string) => void
 }) => {
-  useIsZh()
+  const tx = useText()
   const servers = useMcpServers((state) => state.servers)
 
   return (
@@ -42,10 +42,10 @@ export const McpServerListView = ({
       {servers.length === 0 ? (
         <div className={clsx(styles.card, styles.emptyCard)}>
           <p className={styles.emptyText}>
-            {zt('尚未添加 MCP 服务', 'No MCP servers added yet')}
+            {tx('尚未添加 MCP 服务', 'No MCP servers added yet')}
           </p>
           <button type="button" className={styles.primaryButton} onClick={onAdd}>
-            {zt('+ 添加服务', '+ Add server')}
+            {tx('+ 添加服务', '+ Add server')}
           </button>
         </div>
       ) : (
@@ -55,10 +55,13 @@ export const McpServerListView = ({
               const total = server.cachedTools.length
               const enabledCount = getEnabledMcpToolsCount(server)
               const subtitle = !server.enabled
-                ? zt('已停用', 'Disabled')
+                ? tx('已停用', 'Disabled')
                 : total === 0
-                  ? zt('未读取工具列表', 'No tools loaded')
-                  : zt(`${enabledCount} / ${total} 个工具已启用`, `${enabledCount} of ${total} tools enabled`)
+                  ? tx('未读取工具列表', 'No tools loaded')
+                  : tx('{enabled} / {total} 个工具已启用', '{enabled} of {total} tools enabled', {
+                      enabled: enabledCount,
+                      total,
+                    })
 
               return (
                 <div key={server.id} className={styles.rowWrap}>
@@ -84,7 +87,7 @@ export const McpServerListView = ({
           {variant === 'web' ? (
             <div className={styles.actionsRow}>
               <button type="button" className={styles.secondaryButton} onClick={onAdd}>
-                {zt('+ 添加服务', '+ Add server')}
+                {tx('+ 添加服务', '+ Add server')}
               </button>
             </div>
           ) : null}
@@ -103,7 +106,7 @@ export const McpServerAddView = ({
   formId?: string
   onSaved: () => void
 }) => {
-  useIsZh()
+  const tx = useText()
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [authType, setAuthType] = useState<AuthKind>('none')
@@ -148,7 +151,7 @@ export const McpServerAddView = ({
     if (!normalized) {
       setStatus({
         kind: 'error',
-        message: zt('请输入有效的 http:// 或 https:// 地址', 'Enter a valid http:// or https:// URL'),
+        message: tx('请输入有效的 http:// 或 https:// 地址', 'Enter a valid http:// or https:// URL'),
       })
       return
     }
@@ -178,7 +181,11 @@ export const McpServerAddView = ({
       setLoadedTools({ signature, tools, connectedAt: Date.now() })
       setStatus({
         kind: 'ok',
-        message: zt(`已读取 ${tools.length} 个工具`, `Loaded ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`),
+        message: tx(
+          '已读取 {count} 个工具',
+          `Loaded {count} ${tools.length === 1 ? 'tool' : 'tools'}`,
+          { count: tools.length }
+        ),
       })
     } catch (error) {
       mcpClient.closeRuntime(draftServer.id)
@@ -199,7 +206,7 @@ export const McpServerAddView = ({
     if (!normalized) {
       setStatus({
         kind: 'error',
-        message: zt('请输入有效的 http:// 或 https:// 地址', 'Enter a valid http:// or https:// URL'),
+        message: tx('请输入有效的 http:// 或 https:// 地址', 'Enter a valid http:// or https:// URL'),
       })
       return
     }
@@ -225,21 +232,21 @@ export const McpServerAddView = ({
       <div className={clsx(styles.card, styles.paddedCard)}>
         <div className={styles.fieldGroup}>
           <label className={styles.fieldLabel} htmlFor={`${formId}-name`}>
-            {zt('名称（选填）', 'Name (optional)')}
+            {tx('名称（选填）', 'Name (optional)')}
           </label>
           <input
             id={`${formId}-name`}
             type="text"
             className={styles.input}
             value={name}
-            placeholder={zt('例如：文档检索', 'e.g. Docs search')}
+            placeholder={tx('例如：文档检索', 'e.g. Docs search')}
             onChange={(event) => setName(event.target.value)}
           />
         </div>
 
         <div className={styles.fieldGroup}>
           <label className={styles.fieldLabel} htmlFor={`${formId}-url`}>
-            {zt('服务地址', 'Server URL')}
+            {tx('服务地址', 'Server URL')}
           </label>
           <input
             id={`${formId}-url`}
@@ -260,13 +267,13 @@ export const McpServerAddView = ({
         </div>
 
         <div className={styles.fieldGroup}>
-          <div className={styles.fieldLabel}>{zt('认证方式', 'Authentication')}</div>
-          <div className={styles.chips} role="radiogroup" aria-label={zt('认证方式', 'Authentication')}>
+          <div className={styles.fieldLabel}>{tx('认证方式', 'Authentication')}</div>
+          <div className={styles.chips} role="radiogroup" aria-label={tx('认证方式', 'Authentication')}>
             {(
               [
-                { id: 'none', label: zt('无', 'None') },
+                { id: 'none', label: tx('无', 'None') },
                 { id: 'bearer', label: 'Bearer Token' },
-                { id: 'headers', label: zt('自定义请求头', 'Custom headers') },
+                { id: 'headers', label: tx('自定义请求头', 'Custom headers') },
               ] as const
             ).map((option) => (
               <button
@@ -309,8 +316,8 @@ export const McpServerAddView = ({
                   type="text"
                   className={styles.input}
                   value={row.key}
-                  aria-label={zt(`请求头名称 ${idx + 1}`, `Header name ${idx + 1}`)}
-                  placeholder={zt('Header 名称', 'Header name')}
+                  aria-label={tx('请求头名称 {index}', 'Header name {index}', { index: idx + 1 })}
+                  placeholder={tx('Header 名称', 'Header name')}
                   spellCheck={false}
                   autoCapitalize="none"
                   onChange={(event) => {
@@ -324,8 +331,8 @@ export const McpServerAddView = ({
                   type="text"
                   className={styles.input}
                   value={row.value}
-                  aria-label={zt(`请求头值 ${idx + 1}`, `Header value ${idx + 1}`)}
-                  placeholder={zt('Header 值', 'Header value')}
+                  aria-label={tx('请求头值 {index}', 'Header value {index}', { index: idx + 1 })}
+                  placeholder={tx('Header 值', 'Header value')}
                   spellCheck={false}
                   autoCapitalize="none"
                   onChange={(event) => {
@@ -339,7 +346,7 @@ export const McpServerAddView = ({
                   <button
                     type="button"
                     className={styles.removeHeader}
-                    aria-label={zt('移除', 'Remove')}
+                    aria-label={tx('移除', 'Remove')}
                     onClick={() =>
                       setHeaderRows((current) => current.filter((_, i) => i !== idx))
                     }
@@ -354,7 +361,7 @@ export const McpServerAddView = ({
               className={styles.linkButton}
               onClick={() => setHeaderRows((current) => [...current, { key: '', value: '' }])}
             >
-              {zt('+ 添加请求头', '+ Add header')}
+              {tx('+ 添加请求头', '+ Add header')}
             </button>
           </div>
         ) : null}
@@ -368,12 +375,12 @@ export const McpServerAddView = ({
           onClick={() => void testAndFetchTools()}
         >
           {status.kind === 'busy'
-            ? zt('正在读取…', 'Connecting...')
-            : zt('连接并读取工具', 'Connect & load tools')}
+            ? tx('正在读取…', 'Connecting...')
+            : tx('连接并读取工具', 'Connect & load tools')}
         </button>
         {variant === 'web' ? (
           <button type="submit" className={styles.primaryButton}>
-            {zt('保存', 'Save')}
+            {tx('保存', 'Save')}
           </button>
         ) : null}
       </div>
@@ -402,7 +409,7 @@ export const McpServerDetailView = ({
   serverId: string
   onDeleted: () => void
 }) => {
-  useIsZh()
+  const tx = useText()
   const server = useMcpServers((state) => state.servers.find((item) => item.id === serverId))
   const [refreshStatus, setRefreshStatus] = useState<StatusFeedback>({ kind: 'idle' })
   const abortRef = useRef<AbortController | null>(null)
@@ -435,7 +442,11 @@ export const McpServerDetailView = ({
       setMcpServerCachedTools(server.id, tools)
       setRefreshStatus({
         kind: 'ok',
-        message: zt(`已更新 ${tools.length} 个工具`, `Updated ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`),
+        message: tx(
+          '已更新 {count} 个工具',
+          `Updated {count} ${tools.length === 1 ? 'tool' : 'tools'}`,
+          { count: tools.length }
+        ),
       })
     } catch (error) {
       if (controller.signal.aborted || abortRef.current !== controller) {
@@ -456,10 +467,10 @@ export const McpServerDetailView = ({
   }
 
   const statusText = !server.enabled
-    ? zt('已停用', 'Disabled')
+    ? tx('已停用', 'Disabled')
     : server.lastConnectedAt
-      ? zt('已连接', 'Connected')
-      : zt('未连接', 'Not connected')
+      ? tx('已连接', 'Connected')
+      : tx('未连接', 'Not connected')
 
   return (
     <div className={clsx(styles.container, variant === 'android' && styles.androidContainer)}>
@@ -467,7 +478,7 @@ export const McpServerDetailView = ({
         <div className={styles.rowWrap}>
           <div className={styles.row}>
             <div className={styles.rowText}>
-              <div className={styles.rowLabel}>{zt('服务地址', 'Server URL')}</div>
+              <div className={styles.rowLabel}>{tx('服务地址', 'Server URL')}</div>
               <div className={clsx(styles.rowSubtitle, styles.wrapSubtitle)}>{server.url}</div>
             </div>
             <span className={styles.rowSubtitle}>{statusText}</span>
@@ -477,13 +488,16 @@ export const McpServerDetailView = ({
         <div className={styles.rowWrap}>
           <div className={styles.row}>
             <div className={styles.rowText}>
-              <div className={styles.rowLabel}>{zt('自动允许调用', 'Auto-approve calls')}</div>
+              <div className={styles.rowLabel}>{tx('自动允许调用', 'Auto-approve calls')}</div>
               <div className={clsx(styles.rowSubtitle, styles.wrapSubtitle)}>
-                {zt('关闭时，调用此服务工具前会先确认', 'Ask before calling tools on this server when off')}
+                {tx(
+                  '关闭时，调用此服务工具前会先确认',
+                  'Ask before calling tools on this server when off'
+                )}
               </div>
             </div>
             <SettingsSwitch
-              label={zt('自动允许调用', 'Auto-approve calls')}
+              label={tx('自动允许调用', 'Auto-approve calls')}
               checked={server.autoApprove}
               onToggle={() => setMcpServerAutoApprove(server.id, !server.autoApprove)}
             />
@@ -493,7 +507,9 @@ export const McpServerDetailView = ({
 
       <div className={styles.sectionHeader}>
         <span className={styles.sectionTitle}>
-          {zt(`可用工具（${server.cachedTools.length}）`, `Available tools (${server.cachedTools.length})`)}
+          {tx('可用工具（{count}）', 'Available tools ({count})', {
+            count: server.cachedTools.length,
+          })}
         </span>
         <button
           type="button"
@@ -502,8 +518,8 @@ export const McpServerDetailView = ({
           onClick={() => void handleRefresh()}
         >
           {refreshStatus.kind === 'busy'
-            ? zt('刷新中…', 'Refreshing...')
-            : zt('刷新', 'Refresh')}
+            ? tx('刷新中…', 'Refreshing...')
+            : tx('刷新', 'Refresh')}
         </button>
       </div>
 
@@ -545,13 +561,13 @@ export const McpServerDetailView = ({
       ) : (
         <div className={clsx(styles.card, styles.emptyCard)}>
           <p className={styles.emptyText}>
-            {zt('点击「刷新」获取可用工具列表', 'Tap Refresh to load available tools')}
+            {tx('点击「刷新」获取可用工具列表', 'Tap Refresh to load available tools')}
           </p>
         </div>
       )}
 
       <button type="button" className={styles.dangerButton} onClick={handleDelete}>
-        {zt('删除此服务', 'Delete server')}
+        {tx('删除此服务', 'Delete server')}
       </button>
     </div>
   )

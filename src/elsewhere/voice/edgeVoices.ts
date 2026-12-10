@@ -1,6 +1,8 @@
 import { zt } from '../text.js'
 import { create } from 'zustand'
 import { fetchAndroidEdgeVoices } from '../../app/android.js'
+import type { Locale } from '../../i18n/locale.js'
+import { isZhLocale, pickText, resolveLocale } from '../text.js'
 import type { EdgeVoiceItem, SystemVoiceItem, VoiceLangFilter } from './types.js'
 
 const EDGE_VOICES_CACHE_KEY = 'elsewhere:edge-voices-cache-v1'
@@ -135,50 +137,60 @@ export const classifyLocaleLang = (locale: string): 'zh' | 'en' | 'ja' | 'other'
   return 'other'
 }
 
-export const formatLocaleMeta = (locale: string, gender: string): string => {
+export const formatLocaleMeta = (
+  locale: string,
+  gender: string,
+  localeOrZh: Locale | boolean
+): string => {
+  const uiLocale = resolveLocale(localeOrZh)
   const lowerLocale = locale.toLowerCase()
   let regionLabel: string
   if (lowerLocale.startsWith('zh-hk')) {
-    regionLabel = zt('粤语', 'Cantonese')
+    regionLabel = pickText(uiLocale, '粤语', 'Cantonese')
   } else if (lowerLocale.startsWith('zh-tw')) {
-    regionLabel = zt('台湾普通话', 'Taiwanese Mandarin')
+    regionLabel = pickText(uiLocale, '台湾普通话', 'Taiwanese Mandarin')
   } else if (lowerLocale.includes('liaoning')) {
-    regionLabel = zt('东北话', 'Liaoning Mandarin')
+    regionLabel = pickText(uiLocale, '东北话', 'Liaoning Mandarin')
   } else if (lowerLocale.includes('shaanxi')) {
-    regionLabel = zt('陕西话', 'Shaanxi Mandarin')
+    regionLabel = pickText(uiLocale, '陕西话', 'Shaanxi Mandarin')
   } else if (lowerLocale.startsWith('zh')) {
-    regionLabel = zt('普通话', 'Mandarin')
+    regionLabel = pickText(uiLocale, '普通话', 'Mandarin')
   } else if (lowerLocale.startsWith('en-gb')) {
-    regionLabel = zt('英式英语', 'British English')
+    regionLabel = pickText(uiLocale, '英式英语', 'British English')
   } else if (lowerLocale.startsWith('en')) {
-    regionLabel = zt('英语', 'English')
+    regionLabel = pickText(uiLocale, '英语', 'English')
   } else if (lowerLocale.startsWith('ja')) {
-    regionLabel = zt('日语', 'Japanese')
+    regionLabel = pickText(uiLocale, '日语', 'Japanese')
   } else if (lowerLocale.startsWith('ko')) {
-    regionLabel = zt('韩语', 'Korean')
+    regionLabel = pickText(uiLocale, '韩语', 'Korean')
   } else if (lowerLocale.startsWith('fr')) {
-    regionLabel = zt('法语', 'French')
+    regionLabel = pickText(uiLocale, '法语', 'French')
   } else if (lowerLocale.startsWith('de')) {
-    regionLabel = zt('德语', 'German')
+    regionLabel = pickText(uiLocale, '德语', 'German')
   } else if (lowerLocale.startsWith('es')) {
-    regionLabel = zt('西班牙语', 'Spanish')
+    regionLabel = pickText(uiLocale, '西班牙语', 'Spanish')
   } else {
-    regionLabel = locale || (zt('未知语种', 'Unknown'))
+    regionLabel = locale || pickText(uiLocale, '未知语种', 'Unknown')
   }
 
   const lowerGender = gender.toLowerCase()
   const genderLabel =
     lowerGender === 'female'
-      ? zt('女声', 'Female')
+      ? pickText(uiLocale, '女声', 'Female')
       : lowerGender === 'male'
-        ? zt('男声', 'Male')
+        ? pickText(uiLocale, '男声', 'Male')
         : ''
   return genderLabel ? `${regionLabel} ${genderLabel}` : regionLabel
 }
 
-const extractVoiceDisplayName = (shortName: string, friendlyName?: string, zh = true): string => {
-  if (zh && VOICE_NAME_ZH[shortName]) {
-    return VOICE_NAME_ZH[shortName]
+const extractVoiceDisplayName = (
+  shortName: string,
+  friendlyName?: string,
+  localeOrZh: Locale | boolean = true
+): string => {
+  const uiLocale = resolveLocale(localeOrZh)
+  if (isZhLocale(uiLocale) && VOICE_NAME_ZH[shortName]) {
+    return pickText(uiLocale, VOICE_NAME_ZH[shortName], VOICE_NAME_ZH[shortName])
   }
   const parts = shortName.split('-')
   const tail = parts[parts.length - 1] ?? shortName
@@ -197,14 +209,15 @@ const extractVoiceDisplayName = (shortName: string, friendlyName?: string, zh = 
 
 export const localizeEdgeVoice = (
   voice: Pick<EdgeVoiceItem, 'id' | 'locale' | 'gender' | 'lang'>,
-  zh: boolean
+  localeOrZh: Locale | boolean
 ): EdgeVoiceItem => ({
   id: voice.id,
-  name: extractVoiceDisplayName(voice.id, undefined, zh),
+  name: extractVoiceDisplayName(voice.id, undefined, localeOrZh),
   lang: voice.lang ?? classifyLocaleLang(voice.locale || voice.id),
   meta: formatLocaleMeta(
     voice.locale || voice.id.split('-').slice(0, 2).join('-'),
-    voice.gender
+    voice.gender,
+    localeOrZh
   ),
   locale: voice.locale,
   gender: voice.gender,
@@ -212,13 +225,16 @@ export const localizeEdgeVoice = (
 
 export const localizeEdgeVoices = (
   voices: readonly EdgeVoiceItem[],
-  zh: boolean
-): EdgeVoiceItem[] => voices.map((voice) => localizeEdgeVoice(voice, zh))
+  localeOrZh: Locale | boolean
+): EdgeVoiceItem[] => voices.map((voice) => localizeEdgeVoice(voice, localeOrZh))
 
-export const parseEdgeVoicesJson = (rawJson: string, zh = true): EdgeVoiceItem[] => {
+export const parseEdgeVoicesJson = (
+  rawJson: string,
+  localeOrZh: Locale | boolean = true
+): EdgeVoiceItem[] => {
   const parsed: unknown = JSON.parse(rawJson)
   if (!Array.isArray(parsed)) {
-    return localizeEdgeVoices(CURATED_EDGE_VOICES, zh)
+    return localizeEdgeVoices(CURATED_EDGE_VOICES, localeOrZh)
   }
   const curatedOrder = new Map(CURATED_EDGE_VOICES.map((item, idx) => [item.id, idx]))
   const seen = new Set<string>()
@@ -238,15 +254,15 @@ export const parseEdgeVoicesJson = (rawJson: string, zh = true): EdgeVoiceItem[]
     const friendly = typeof obj.FriendlyName === 'string' ? obj.FriendlyName : undefined
     result.push({
       id,
-      name: extractVoiceDisplayName(id, friendly, zh),
+      name: extractVoiceDisplayName(id, friendly, localeOrZh),
       lang: classifyLocaleLang(locale),
-      meta: formatLocaleMeta(locale, gender),
+      meta: formatLocaleMeta(locale, gender, localeOrZh),
       locale,
       gender,
     })
   }
   if (result.length === 0) {
-    return localizeEdgeVoices(CURATED_EDGE_VOICES, zh)
+    return localizeEdgeVoices(CURATED_EDGE_VOICES, localeOrZh)
   }
   result.sort((a, b) => {
     const ca = curatedOrder.get(a.id)
@@ -352,12 +368,12 @@ export const refreshEdgeVoicesList = async (signal?: AbortSignal): Promise<EdgeV
 export const getEdgeVoiceById = (
   id: string,
   voices: readonly EdgeVoiceItem[] = useEdgeVoicesStore.getState().voices,
-  zh = true
+  localeOrZh: Locale | boolean = true
 ): EdgeVoiceItem => {
   const found =
     voices.find((item) => item.id === id) ?? CURATED_EDGE_VOICES.find((item) => item.id === id)
   if (found) {
-    return localizeEdgeVoice(found, zh)
+    return localizeEdgeVoice(found, localeOrZh)
   }
   return localizeEdgeVoice(
     {
@@ -366,7 +382,7 @@ export const getEdgeVoiceById = (
       gender: '',
       lang: classifyLocaleLang(id),
     },
-    zh
+    localeOrZh
   )
 }
 
@@ -394,11 +410,15 @@ export const filterVoices = <
 }
 
 export const formatSystemVoiceItem = (
-  raw: { id: string; name: string; locale: string; network?: boolean }
+  raw: { id: string; name: string; locale: string; network?: boolean },
+  localeOrZh: Locale | boolean
 ): SystemVoiceItem => {
+  const uiLocale = resolveLocale(localeOrZh)
   const lang = classifyLocaleLang(raw.locale)
-  const regionMeta = formatLocaleMeta(raw.locale, '')
-  const suffix = raw.network ? (zt('在线', 'Network')) : zt('本地', 'Local')
+  const regionMeta = formatLocaleMeta(raw.locale, '', uiLocale)
+  const suffix = raw.network
+    ? pickText(uiLocale, '在线', 'Network')
+    : pickText(uiLocale, '本地', 'Local')
   return {
     id: raw.id,
     name: raw.name,

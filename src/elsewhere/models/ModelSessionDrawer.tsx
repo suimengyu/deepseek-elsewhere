@@ -20,7 +20,7 @@ import {
 import { useMemoryStore } from '../memory/config.js'
 import { useSystemPrompts } from '../prompts/config.js'
 import type { SessionPromptOverride } from '../prompts/types.js'
-import { useIsZh, zt } from '../text.js'
+import { useText } from '../text.js'
 import {
   getEnabledModelGroups,
   selectActiveModel,
@@ -65,7 +65,7 @@ const isSamePromptOverride = (a: SessionPromptOverride, b: SessionPromptOverride
 }
 
 const ModelSessionDrawerContent = () => {
-  useIsZh()
+  const tx = useText()
   const isMobile = useIsMobile()
   const bottomSheet = isMobile || Boolean(android)
   const tab = useModelDrawer((state) => state.tab)
@@ -131,7 +131,9 @@ const ModelSessionDrawerContent = () => {
   const defaultPreset = defaultPresetId
     ? presets.find((item) => item.id === defaultPresetId) ?? null
     : null
-  const followLabel = zt(`跟随默认（${defaultPreset ? defaultPreset.name : '无'}）`, `Follow default (${defaultPreset ? defaultPreset.name : 'None'})`)
+  const followLabel = defaultPreset
+    ? tx('跟随默认（{name}）', 'Follow default ({name})', { name: defaultPreset.name })
+    : tx('跟随默认（无）', 'Follow default (None)')
 
   const normalizedQuery = query.trim().toLowerCase()
   const enabledGroups = getEnabledModelGroups(providers)
@@ -165,7 +167,7 @@ const ModelSessionDrawerContent = () => {
         className={clsx(styles.panel, bottomSheet && styles.sheet)}
         role="dialog"
         aria-modal="true"
-        aria-label={zt('模型与会话设置', 'Model & Session Settings')}
+        aria-label={tx('模型与会话设置', 'Model & Session Settings')}
       >
         {bottomSheet ? <div className={styles.handle} aria-hidden="true" /> : null}
 
@@ -178,7 +180,7 @@ const ModelSessionDrawerContent = () => {
               className={clsx(styles.segmentBtn, tab === 'model' && styles.segmentBtnActive)}
               onClick={() => setModelDrawerTab('model')}
             >
-              {zt('模型', 'Model')}
+              {tx('模型', 'Model')}
             </button>
             <button
               type="button"
@@ -187,7 +189,7 @@ const ModelSessionDrawerContent = () => {
               className={clsx(styles.segmentBtn, tab === 'prompt' && styles.segmentBtnActive)}
               onClick={() => setModelDrawerTab('prompt')}
             >
-              {zt('指令与参数', 'Instructions & Params')}
+              {tx('指令与参数', 'Instructions & Params')}
             </button>
           </div>
         </div>
@@ -202,7 +204,7 @@ const ModelSessionDrawerContent = () => {
                 <input
                   type="search"
                   className={styles.searchInput}
-                  placeholder={zt('搜索已启用模型', 'Search enabled models')}
+                  placeholder={tx('搜索已启用模型', 'Search enabled models')}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
@@ -210,13 +212,17 @@ const ModelSessionDrawerContent = () => {
 
               {enabledGroups.length === 0 ? (
                 <div className={styles.emptyState}>
-                  {zt('未找到匹配的已启用模型', 'No matching enabled models')}
+                  {tx('未找到匹配的已启用模型', 'No matching enabled models')}
                 </div>
               ) : (
                 <div className={styles.groupList}>
                   {enabledGroups.map(({ provider, models }) => (
                     <div key={provider.id} className={styles.group}>
-                      <div className={styles.groupTitle}>{provider.name}</div>
+                      <div className={styles.groupTitle}>
+                        {provider.id === 'siliconflow' && provider.name === '硅基流动'
+                          ? tx('硅基流动', '硅基流动')
+                          : provider.name}
+                      </div>
                       <div className={styles.card}>
                         {models.map((model) => {
                           const selected =
@@ -263,7 +269,7 @@ const ModelSessionDrawerContent = () => {
                   openSettings('models')
                 }}
               >
-                <span>{zt('管理模型服务', 'Manage model providers')}</span>
+                <span>{tx('管理模型服务', 'Manage model providers')}</span>
                 <IconChevronRightOutline14 />
               </button>
             </>
@@ -272,7 +278,7 @@ const ModelSessionDrawerContent = () => {
               <div className={styles.sectionBlock}>
                 <div className={styles.sectionHeader}>
                   <span className={styles.sectionTitle}>
-                    {zt('本会话系统指令', 'Session system instruction')}
+                    {tx('本会话系统指令', 'Session system instruction')}
                   </span>
                   <button
                     type="button"
@@ -282,10 +288,10 @@ const ModelSessionDrawerContent = () => {
                       openSettings('prompts')
                     }}
                   >
-                    {zt('管理预设', 'Manage')}
+                    {tx('管理预设', 'Manage')}
                   </button>
                 </div>
-                <div className={styles.chips} role="radiogroup" aria-label={zt('本会话系统指令', 'Session system instruction')}>
+                <div className={styles.chips} role="radiogroup" aria-label={tx('本会话系统指令', 'Session system instruction')}>
                   <button
                     type="button"
                     role="radio"
@@ -310,7 +316,7 @@ const ModelSessionDrawerContent = () => {
                     )}
                     onClick={() => handlePromptChange({ mode: 'none' })}
                   >
-                    {zt('无', 'None')}
+                    {tx('无', 'None')}
                   </button>
                   {presets.map((preset) => {
                     const target: SessionPromptOverride = { mode: 'preset', presetId: preset.id }
@@ -333,9 +339,9 @@ const ModelSessionDrawerContent = () => {
 
               <div className={styles.sectionBlock}>
                 <div className={styles.sectionHeader}>
-                  <span className={styles.sectionTitle}>{zt('思考强度', 'Reasoning effort')}</span>
+                  <span className={styles.sectionTitle}>{tx('思考强度', 'Reasoning effort')}</span>
                 </div>
-                <div className={styles.effortGrid} role="radiogroup" aria-label={zt('思考强度', 'Reasoning effort')}>
+                <div className={styles.effortGrid} role="radiogroup" aria-label={tx('思考强度', 'Reasoning effort')}>
                   {EFFORT_OPTIONS.map((opt) => {
                     const selected = currentEffort === opt.value
                     return (
@@ -347,7 +353,7 @@ const ModelSessionDrawerContent = () => {
                         className={clsx(styles.effortBtn, selected && styles.effortBtnActive)}
                         onClick={() => handleEffortChange(opt.value)}
                       >
-                        {zt(opt.zh, opt.en)}
+                        {tx(opt.zh, opt.en)}
                       </button>
                     )
                   })}
@@ -356,16 +362,19 @@ const ModelSessionDrawerContent = () => {
               <div className={styles.sectionBlock}>
                 <div className={styles.memoryRow}>
                   <div className={styles.memoryText}>
-                    <div className={styles.memoryTitle}>{zt('本会话使用记忆', 'Use memory in this session')}</div>
+                    <div className={styles.memoryTitle}>{tx('本会话使用记忆', 'Use memory in this session')}</div>
                     <div className={styles.memoryDesc}>
                       {memoryGlobalEnabled
-                        ? zt('关闭时本对话不读取也不写入记忆', 'When off, this chat will not read or write memory')
-                        : zt('需要先在设置中启用记忆', 'Enable memory in Settings first')}
+                        ? tx(
+                            '关闭时本对话不读取也不写入记忆',
+                            'When off, this chat will not read or write memory'
+                          )
+                        : tx('需要先在设置中启用记忆', 'Enable memory in Settings first')}
                     </div>
                   </div>
                   <SettingsSwitch
                     checked={currentMemoryEnabled}
-                    label={zt('本会话使用记忆', 'Use memory in this session')}
+                    label={tx('本会话使用记忆', 'Use memory in this session')}
                     disabled={!memoryGlobalEnabled}
                     onToggle={() => handleMemoryChange(!currentMemoryEnabled)}
                   />

@@ -69,11 +69,13 @@ type OpenAIItem =
       output: string
     }
 
+export type MaxTokensField = 'max_tokens' | 'max_completion_tokens'
+
 export const openAIRequest = (
   format: OpenAIFormat,
   body: CreateMessageRequest,
   deepSeek: boolean,
-  options: { maxTokensField?: 'max_tokens' | 'max_completion_tokens' } = {}
+  options: { maxTokensField?: MaxTokensField } = {}
 ) => {
   let pendingReminder: string | undefined
   const messages = body.messages.flatMap<OpenAIItem>(({ role, content }) => {
@@ -114,7 +116,9 @@ export const openAIRequest = (
               tool_calls: toolUseBlocks.map((block) => ({
                 id: block.id,
                 type: 'function',
-                ...(block.extraContent ? { extra_content: block.extraContent } : {}),
+                ...(block.extraContent && Object.keys(block.extraContent).length > 0
+                  ? { extra_content: block.extraContent }
+                  : {}),
                 function: {
                   name: block.name,
                   arguments: JSON.stringify(block.input ?? {}),
@@ -130,7 +134,9 @@ export const openAIRequest = (
             call_id: block.id,
             name: block.name,
             arguments: JSON.stringify(block.input ?? {}),
-            ...(block.extraContent ? { extra_content: block.extraContent } : {}),
+            ...(block.extraContent && Object.keys(block.extraContent).length > 0
+              ? { extra_content: block.extraContent }
+              : {}),
           })),
         ]
       }
@@ -214,7 +220,8 @@ export const openAIRequest = (
   const thinkingEnabled = body.thinking.type === 'enabled'
   const customEffort =
     body.reasoningEffort && body.reasoningEffort !== 'auto' ? body.reasoningEffort : 'medium'
-  const officialEffort = thinkingEnabled ? officialReasoningEffort(body.reasoningEffort) : undefined
+  const deepSeekResponsesEffort =
+    body.reasoningEffort && body.reasoningEffort !== 'auto' ? body.reasoningEffort : 'high'
   const maxTokensField = options.maxTokensField ?? 'max_completion_tokens'
 
   if (format === 'chat') {
@@ -279,8 +286,28 @@ export type OpenAIFrame = {
   error?: { message: string; code?: string }
 }
 
-const record = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const record = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
+
+const mergeExtraContent = (
+  prev: Record<string, unknown> | undefined,
+  next: Record<string, unknown>
+): Record<string, unknown> => {
+  if (!prev) {
+    return next
+  }
+  const merged: Record<string, unknown> = { ...prev }
+  for (const [key, value] of Object.entries(next)) {
+    const existing = merged[key]
+    merged[key] =
+      isPlainRecord(existing) && isPlainRecord(value)
+        ? mergeExtraContent(existing, value)
+        : value
+  }
+  return merged
+}
 
 const asString = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
@@ -319,10 +346,10 @@ const readChatChunk = (payload: Record<string, unknown>): OpenAIFrame => {
   if (rawToolCalls) {
     for (let i = 0; i < rawToolCalls.length; i++) {
       const tc = record(rawToolCalls[i])
-      const idx =
+      const explicitIndex =
         typeof tc.index === 'number' && Number.isSafeInteger(tc.index) && tc.index >= 0
           ? tc.index
-          : i
+          : undefined
       const fn = record(tc.function)
       const id = asString(tc.id)
       const name = asString(fn.name)
@@ -330,8 +357,15 @@ const readChatChunk = (payload: Record<string, unknown>): OpenAIFrame => {
       const extraContent = record(tc.extra_content)
       const hasExtraContent = Object.keys(extraContent).length > 0
       if (id || name || argumentsDelta !== undefined || hasExtraContent) {
+        const key =
+          explicitIndex !== undefined
+            ? `chat:${explicitIndex}`
+            : id
+              ? `id:${id}`
+              : `chat:${i}`
         toolCalls.push({
-          key: `chat:${idx}`,
+          key,
+          ...(explicitIndex !== undefined ? { index: explicitIndex } : {}),
           id,
           name,
           index: idx,
@@ -374,6 +408,7 @@ const readResponseEvent = (payload: Record<string, unknown>): OpenAIFrame => {
       const name = asString(item.name)
       const initialArgs = asString(item.arguments)
       const extraContent = record(item.extra_content)
+      const hasExtraContent = Object.keys(extraContent).length > 0
       return {
         toolCalls: [
           {
@@ -381,7 +416,7 @@ const readResponseEvent = (payload: Record<string, unknown>): OpenAIFrame => {
             id,
             name,
             ...(initialArgs ? { argumentsDelta: initialArgs } : {}),
-            ...(Object.keys(extraContent).length > 0 ? { extraContent } : {}),
+            ...(hasExtraContent ? { extraContent } : {}),
           },
         ],
       }
@@ -409,6 +444,7 @@ const readResponseEvent = (payload: Record<string, unknown>): OpenAIFrame => {
       const name = asString(item.name)
       const finalArguments = asString(item.arguments)
       const extraContent = record(item.extra_content)
+      const hasExtraContent = Object.keys(extraContent).length > 0
       return {
         toolCalls: [
           {
@@ -416,7 +452,7 @@ const readResponseEvent = (payload: Record<string, unknown>): OpenAIFrame => {
             id,
             name,
             ...(finalArguments !== undefined ? { finalArguments } : {}),
-            ...(Object.keys(extraContent).length > 0 ? { extraContent } : {}),
+            ...(hasExtraContent ? { extraContent } : {}),
             done: true,
           },
         ],
@@ -490,6 +526,7 @@ export const createOpenAIStreamAdapter = () => {
       return
     }
     closeTextOrThinking(events)
+    sawToolCall = true
     index += 1
     entry.blockIndex = index
     entry.started = true
@@ -547,14 +584,13 @@ export const createOpenAIStreamAdapter = () => {
     }
 
     if (frame.toolCalls?.length) {
-      sawToolCall = true
       for (const tc of frame.toolCalls) {
         let key = tc.key
         if (tc.index !== undefined) {
           const currentKey = indexKeys.get(tc.index)
           if (tc.id) {
             const idKey = `id:${tc.id}`
-            if (currentKey && currentKey !== idKey) {
+            if (currentKey && currentKey !== idKey && !toolStates.has(idKey)) {
               const existing = toolStates.get(currentKey)
               if (existing && !existing.id) {
                 toolStates.delete(currentKey)
@@ -580,16 +616,32 @@ export const createOpenAIStreamAdapter = () => {
           }
           toolStates.set(key, entry)
         }
+        const wasStarted = entry.started
+        let idUpdated = false
+        let extraUpdated = false
         if (tc.id && !entry.id) {
           entry.id = tc.id
+          idUpdated = true
         }
         if (tc.name && !entry.name) {
           entry.name = tc.name
         }
         if (tc.extraContent) {
-          entry.extraContent = tc.extraContent
+          entry.extraContent = mergeExtraContent(entry.extraContent, tc.extraContent)
+          extraUpdated = true
         }
         ensureToolStarted(entry, events)
+        if (wasStarted && (idUpdated || extraUpdated)) {
+          events.push({
+            type: 'content_block_delta',
+            index: entry.blockIndex,
+            delta: {
+              type: 'tool_use_meta_delta',
+              ...(idUpdated ? { id: entry.id } : {}),
+              ...(extraUpdated ? { extraContent: entry.extraContent } : {}),
+            },
+          })
+        }
         if (tc.argumentsDelta) {
           if (entry.started) {
             events.push({

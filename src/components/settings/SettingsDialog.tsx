@@ -49,7 +49,7 @@ import { useModelProviders } from '../../elsewhere/models/config.js'
 import { ModelServicesSettings } from '../../elsewhere/models/ModelSettingsViews.js'
 import { SystemPromptsSettings } from '../../elsewhere/prompts/PromptSettingsViews.js'
 import { SearchToolsSettings } from '../../elsewhere/search/SearchToolsSettings.js'
-import { useIsZh, zt } from '../../elsewhere/text.js'
+import { useText } from '../../elsewhere/text.js'
 import { UsageToggleSetting } from '../../elsewhere/UsageToggleSetting.js'
 import { AttachmentSettings } from '../../elsewhere/attachments/AttachmentSettings.js'
 import { DesktopVoiceSettings } from '../../elsewhere/voice/VoiceSettingsViews.js'
@@ -142,7 +142,7 @@ const sections: {
 
 const SettingsContent = () => {
   const t = useTranslate()
-  useIsZh()
+  const tx = useText()
   const isMobile = useIsMobile()
   const providers = useModelProviders((state) => state.providers)
   const activeModel = useModelProviders((state) => state.activeModel)
@@ -193,7 +193,7 @@ const SettingsContent = () => {
               onClick={() => setSection(item.value)}
             >
               {item.icon}
-              {item.label ? t(item.label) : zt(item.zh ?? item.en ?? '', item.en ?? '')}
+              {item.label ? t(item.label) : tx(item.zh ?? '', item.en ?? '')}
             </button>
           ))}
         </div>
@@ -223,12 +223,12 @@ const SettingsContent = () => {
               <ApiKeyField editor={apiKeyEditor} />
               <BalanceCard variant="web" />
               <SettingCell
-                label={zt('模型服务', 'Model services')}
+                label={tx('模型服务', 'Model services')}
                 description={modelLabel || undefined}
                 status={null}
                 action={
                   <Button
-                    aria-label={zt('模型服务', 'Model services')}
+                    aria-label={tx('模型服务', 'Model services')}
                     variant="outlined"
                     size="m"
                     onClick={() => setSection('models')}
