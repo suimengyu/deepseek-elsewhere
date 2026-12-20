@@ -35,4 +35,10 @@ export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high'
 export type SamplingParams = {
   temperature?: number
   topP?: number
+  topK?: number
+  minP?: number
+  frequencyPenalty?: number
+  presencePenalty?: number
+  repetitionPenalty?: number
+  seed?: number
 }

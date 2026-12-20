@@ -1,5 +1,5 @@
 import { android } from '../../app/android.js'
-import type { ReasoningEffort } from '../../elsewhere/models/types.js'
+import type { ReasoningEffort, SamplingParams } from '../../elsewhere/models/types.js'
 import { officialReasoningEffort } from './reasoning.js'
 import {
   isLocalDateReminder,
@@ -9,6 +9,15 @@ import {
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { CHAT_API_PATHS, type ChatConfig } from './chatConfig.js'
 import { matchesContextOverflow } from './contextOverflow.js'
+import {
+  ALL_SAMPLING_FIELDS,
+  MESSAGE_SAMPLING_FIELDS,
+  OFFICIAL_DEEPSEEK_MESSAGE_SAMPLING_FIELDS,
+  OFFICIAL_DEEPSEEK_SAMPLING_FIELDS,
+  samplingFieldsFor,
+  samplingFieldsInMessage,
+  withoutSamplingFields,
+} from './sampling.js'
 import {
   createOpenAIStreamAdapter,
   openAIRequest,
@@ -107,13 +116,6 @@ const anthropicHeaders = (apiKey: string, beta: boolean): Record<string, string>
   'x-api-key': apiKey,
   // Files API 和通过 file_id 引用图片时必传；纯文本聊天无需携带。
   ...(beta ? { 'anthropic-beta': FILES_BETA } : {}),
-})
-
-const samplingFields = (
-  sampling: CreateMessageRequest['sampling']
-): { temperature?: number; top_p?: number } => ({
-  ...(sampling?.temperature !== undefined ? { temperature: sampling.temperature } : {}),
-  ...(sampling?.topP !== undefined ? { top_p: sampling.topP } : {}),
 })
 
 /** 用 GET /models 校验 API Key（不产生费用） */
@@ -218,7 +220,9 @@ export const serializeOfficialAnthropicBody = (body: CreateMessageRequest) => {
     messages: officialMessages,
     thinking,
     ...(officialEffort ? { output_config: { effort: officialEffort } } : {}),
-    ...(thinking.type === 'enabled' ? {} : samplingFields(sampling)),
+    ...(thinking.type === 'enabled'
+      ? {}
+      : samplingFieldsFor(sampling, OFFICIAL_DEEPSEEK_MESSAGE_SAMPLING_FIELDS)),
     ...(safety_check ? { safety_check } : {}),
     ...(title ? { title } : {}),
   }
@@ -475,6 +479,59 @@ export const clearMaxTokensFieldCache = () => {
   maxTokensFieldCache.clear()
 }
 
+const SAMPLING_UNSUPPORTED_FIELD =
+  /\b(?:unsupported|unknown|unrecognized|not\s+(?:allowed|supported|permitted|available|recognized)|does not support|extra inputs? are not permitted|additional properties are not allowed|invalid\s+(?:parameter|argument|field|property)|unexpected)\b/i
+
+const SAMPLING_EXTRA_FIELD =
+  /\b(?:extra inputs? are not permitted|additional properties are not allowed)\b|\bunexpected\b.*\b(?:argument|field|param|parameter|property)\b/i
+
+const SAMPLING_CACHE_LIMIT = 256
+const unsupportedSamplingCache = new Map<string, Set<keyof SamplingParams>>()
+
+const rememberUnsupportedSampling = (key: string, fields: readonly (keyof SamplingParams)[]) => {
+  let unsupported = unsupportedSamplingCache.get(key)
+  if (unsupported) {
+    unsupportedSamplingCache.delete(key)
+  } else {
+    unsupported = new Set()
+    if (unsupportedSamplingCache.size >= SAMPLING_CACHE_LIMIT) {
+      const oldest = unsupportedSamplingCache.keys().next().value
+      if (oldest !== undefined) {
+        unsupportedSamplingCache.delete(oldest)
+      }
+    }
+  }
+  for (const field of fields) {
+    unsupported.add(field)
+  }
+  unsupportedSamplingCache.set(key, unsupported)
+}
+
+export const clearUnsupportedSamplingCache = () => {
+  unsupportedSamplingCache.clear()
+}
+
+const activeSamplingFields = (
+  format: ChatConfig['format'],
+  deepSeek: boolean,
+  thinkingEnabled: boolean
+): readonly (keyof SamplingParams)[] => {
+  if (format === 'messages') {
+    return thinkingEnabled ? [] : MESSAGE_SAMPLING_FIELDS
+  }
+  if (deepSeek) {
+    return thinkingEnabled ? [] : OFFICIAL_DEEPSEEK_SAMPLING_FIELDS
+  }
+  return ALL_SAMPLING_FIELDS
+}
+
+const isUnsupportedSamplingFieldError = (error: unknown): error is ApiError =>
+  error instanceof ApiError &&
+  error.status === 400 &&
+  !matchesContextOverflow(error.code, error.message) &&
+  !MAX_TOKENS_VALUE_ERROR.test(error.message) &&
+  SAMPLING_UNSUPPORTED_FIELD.test(error.message)
+
 export const openCustomChatWithFallback = async ({
   config,
   body,
@@ -497,8 +554,16 @@ export const openCustomChatWithFallback = async ({
     ? (maxTokensFieldCache.get(cacheKey) ?? 'max_completion_tokens')
     : 'max_completion_tokens'
   let requestBody = body
+  const cachedUnsupported = unsupportedSamplingCache.get(cacheKey)
+  if (cachedUnsupported && cachedUnsupported.size > 0 && requestBody.sampling) {
+    requestBody = {
+      ...requestBody,
+      sampling: withoutSamplingFields(requestBody.sampling, [...cachedUnsupported]),
+    }
+  }
   let maxTokensFallback = false
   let thinkingFallback = false
+  let samplingRetries = 0
 
   for (;;) {
     try {
@@ -526,6 +591,37 @@ export const openCustomChatWithFallback = async ({
         thinkingFallback = true
         requestBody = { ...requestBody, thinking: { type: 'disabled' } }
         continue
+      }
+      if (
+        samplingRetries < ALL_SAMPLING_FIELDS.length &&
+        !signal.aborted &&
+        requestBody.sampling &&
+        isUnsupportedSamplingFieldError(error)
+      ) {
+        const fields = activeSamplingFields(
+          config.format,
+          deepSeek,
+          requestBody.thinking.type === 'enabled'
+        )
+        const present = fields.filter((field) => requestBody.sampling?.[field] !== undefined)
+        const named = samplingFieldsInMessage(error.message).filter((field) =>
+          present.includes(field)
+        )
+        const removable =
+          named.length > 0
+            ? named
+            : SAMPLING_EXTRA_FIELD.test(error.message)
+              ? present
+              : []
+        if (removable.length > 0) {
+          samplingRetries += 1
+          rememberUnsupportedSampling(cacheKey, removable)
+          requestBody = {
+            ...requestBody,
+            sampling: withoutSamplingFields(requestBody.sampling, removable),
+          }
+          continue
+        }
       }
       throw error
     }
@@ -594,7 +690,7 @@ export const customMessagesRequest = ({
     messages: serializedMessages,
     ...(thinkingEnabled
       ? { thinking: { type: 'enabled' as const, budget_tokens: budgetTokens } }
-      : samplingFields(sampling)),
+      : samplingFieldsFor(sampling, MESSAGE_SAMPLING_FIELDS)),
     ...(clientTools?.length
       ? {
           tools: clientTools.map((tool) => ({

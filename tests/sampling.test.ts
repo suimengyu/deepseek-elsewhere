@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  ApiError,
+  clearUnsupportedSamplingCache,
   customMessagesRequest,
+  openCustomChatWithFallback,
   serializeOfficialAnthropicBody,
 } from '../src/services/api/client.js'
 import { openAIRequest } from '../src/services/api/openaiChat.js'
@@ -19,22 +22,50 @@ const baseBody: CreateMessageRequest = {
   reasoningEffort: 'auto',
 }
 
-const sampling = { temperature: 0.7, topP: 0.9 }
+const sampling = {
+  temperature: 0.7,
+  topP: 0.9,
+  topK: 40,
+  minP: 0.05,
+  frequencyPenalty: 0.2,
+  presencePenalty: 0.3,
+  repetitionPenalty: 1.1,
+  seed: 42,
+}
 
 describe('Sampling parameters', () => {
   it('normalizes and merges global and session sampling values', () => {
-    assert.deepEqual(normalizeSampling({ temperature: 9, topP: -1 }), {
-      temperature: 2,
-      topP: 0,
-    })
+    assert.deepEqual(
+      normalizeSampling({
+        temperature: 9,
+        topP: -1,
+        topK: 10.6,
+        minP: 2,
+        frequencyPenalty: -9,
+        presencePenalty: 9,
+        repetitionPenalty: 0,
+        seed: 4.4,
+      }),
+      {
+        temperature: 2,
+        topP: 0,
+        topK: 11,
+        minP: 1,
+        frequencyPenalty: -2,
+        presencePenalty: 2,
+        repetitionPenalty: 0,
+        seed: 4,
+      }
+    )
     assert.deepEqual(normalizeSampling({ temperature: '0.5', topP: Number.NaN }), {})
-    assert.deepEqual(mergeSampling({ topP: 0.5 }, { temperature: 0.7, topP: 0.9 }), {
+    assert.deepEqual(mergeSampling({ topP: 0.5, topK: 20 }, { temperature: 0.7, topP: 0.9 }), {
       temperature: 0.7,
       topP: 0.5,
+      topK: 20,
     })
   })
 
-  it('serializes Anthropic Messages sampling only when thinking is disabled', () => {
+  it('serializes Anthropic Messages fields and keeps official sampling conservative', () => {
     const customDisabled = customMessagesRequest({
       ...baseBody,
       thinking: { type: 'disabled' },
@@ -42,6 +73,9 @@ describe('Sampling parameters', () => {
     }) as Record<string, unknown>
     assert.equal(customDisabled.temperature, 0.7)
     assert.equal(customDisabled.top_p, 0.9)
+    assert.equal(customDisabled.top_k, 40)
+    assert.equal('min_p' in customDisabled, false)
+    assert.equal('frequency_penalty' in customDisabled, false)
 
     const customEnabled = customMessagesRequest({
       ...baseBody,
@@ -50,6 +84,7 @@ describe('Sampling parameters', () => {
     }) as Record<string, unknown>
     assert.equal('temperature' in customEnabled, false)
     assert.equal('top_p' in customEnabled, false)
+    assert.equal('top_k' in customEnabled, false)
 
     const officialDisabled = JSON.parse(
       serializeOfficialAnthropicBody({
@@ -60,6 +95,8 @@ describe('Sampling parameters', () => {
     ) as Record<string, unknown>
     assert.equal(officialDisabled.temperature, 0.7)
     assert.equal(officialDisabled.top_p, 0.9)
+    assert.equal('top_k' in officialDisabled, false)
+    assert.equal('min_p' in officialDisabled, false)
 
     const officialEnabled = JSON.parse(
       serializeOfficialAnthropicBody({ ...baseBody, thinking: { type: 'enabled' }, sampling })
@@ -68,7 +105,7 @@ describe('Sampling parameters', () => {
     assert.equal('top_p' in officialEnabled, false)
   })
 
-  it('serializes OpenAI sampling for custom endpoints and omits it for official thinking', () => {
+  it('serializes all custom OpenAI sampling fields and keeps official fields narrow', () => {
     const customChat = openAIRequest(
       'chat',
       { ...baseBody, thinking: { type: 'enabled' }, sampling },
@@ -76,14 +113,22 @@ describe('Sampling parameters', () => {
     ) as Record<string, unknown>
     assert.equal(customChat.temperature, 0.7)
     assert.equal(customChat.top_p, 0.9)
+    assert.equal(customChat.top_k, 40)
+    assert.equal(customChat.min_p, 0.05)
+    assert.equal(customChat.frequency_penalty, 0.2)
+    assert.equal(customChat.presence_penalty, 0.3)
+    assert.equal(customChat.repetition_penalty, 1.1)
+    assert.equal(customChat.seed, 42)
 
     const customResponses = openAIRequest(
       'responses',
       { ...baseBody, thinking: { type: 'enabled' }, sampling },
       false
     ) as Record<string, unknown>
-    assert.equal(customResponses.temperature, 0.7)
-    assert.equal(customResponses.top_p, 0.9)
+    assert.equal(customResponses.top_k, 40)
+    assert.equal(customResponses.min_p, 0.05)
+    assert.equal(customResponses.repetition_penalty, 1.1)
+    assert.equal(customResponses.seed, 42)
 
     const officialChatEnabled = openAIRequest(
       'chat',
@@ -92,6 +137,7 @@ describe('Sampling parameters', () => {
     ) as Record<string, unknown>
     assert.equal('temperature' in officialChatEnabled, false)
     assert.equal('top_p' in officialChatEnabled, false)
+    assert.equal('frequency_penalty' in officialChatEnabled, false)
 
     const officialChatDisabled = openAIRequest(
       'chat',
@@ -100,6 +146,12 @@ describe('Sampling parameters', () => {
     ) as Record<string, unknown>
     assert.equal(officialChatDisabled.temperature, 0.7)
     assert.equal(officialChatDisabled.top_p, 0.9)
+    assert.equal(officialChatDisabled.frequency_penalty, 0.2)
+    assert.equal(officialChatDisabled.presence_penalty, 0.3)
+    assert.equal('top_k' in officialChatDisabled, false)
+    assert.equal('min_p' in officialChatDisabled, false)
+    assert.equal('repetition_penalty' in officialChatDisabled, false)
+    assert.equal('seed' in officialChatDisabled, false)
 
     const officialResponsesEnabled = openAIRequest(
       'responses',
@@ -108,6 +160,82 @@ describe('Sampling parameters', () => {
     ) as Record<string, unknown>
     assert.equal('temperature' in officialResponsesEnabled, false)
     assert.equal('top_p' in officialResponsesEnabled, false)
+    assert.equal('seed' in officialResponsesEnabled, false)
+  })
+
+  it('removes unsupported custom endpoint sampling fields and caches the fallback', async () => {
+    clearUnsupportedSamplingCache()
+    const signal = new AbortController().signal
+    const config = {
+      endpoint: 'https://proxy.example/v1/chat/completions',
+      format: 'chat' as const,
+    }
+    const seen: Array<CreateMessageRequest['sampling']> = []
+    await openCustomChatWithFallback({
+      config,
+      body: { ...baseBody, model: 'custom-deepseek', sampling },
+      signal,
+      deepSeek: false,
+      openAttempt: async (requestBody) => {
+        seen.push(requestBody.sampling)
+        if (requestBody.sampling?.topK !== undefined) {
+          throw new ApiError('http', 'Unknown parameter: top_k', 400)
+        }
+        if (requestBody.sampling?.minP !== undefined) {
+          throw new ApiError('http', 'Unsupported parameter: min_p', 400)
+        }
+        return new Response('ok', { status: 200 })
+      },
+    })
+    assert.equal(seen.length, 3)
+    assert.equal(seen[0]?.topK, 40)
+    assert.equal(seen[1]?.topK, undefined)
+    assert.equal(seen[1]?.minP, 0.05)
+    assert.equal(seen[2]?.minP, undefined)
+
+    const cached: Array<CreateMessageRequest['sampling']> = []
+    await openCustomChatWithFallback({
+      config,
+      body: { ...baseBody, model: 'custom-deepseek', sampling },
+      signal,
+      deepSeek: false,
+      openAttempt: async (requestBody) => {
+        cached.push(requestBody.sampling)
+        return new Response('ok', { status: 200 })
+      },
+    })
+    assert.equal(cached[0]?.topK, undefined)
+    assert.equal(cached[0]?.minP, undefined)
+    assert.equal(cached[0]?.temperature, 0.7)
+  })
+
+  it('does not drop sampling fields for value-bound errors', async () => {
+    clearUnsupportedSamplingCache()
+    const signal = new AbortController().signal
+    let attempts = 0
+    await assert.rejects(
+      () =>
+        openCustomChatWithFallback({
+          config: {
+            endpoint: 'https://proxy.example/v1/chat/completions',
+            format: 'chat',
+          },
+          body: {
+            ...baseBody,
+            model: 'bound-check',
+            thinking: { type: 'disabled' },
+            sampling: { topK: 40 },
+          },
+          signal,
+          deepSeek: false,
+          openAttempt: async () => {
+            attempts += 1
+            throw new ApiError('http', 'Invalid value for top_k: must be between 0 and 100', 400)
+          },
+        }),
+      (error: unknown) => error instanceof ApiError && error.status === 400
+    )
+    assert.equal(attempts, 1)
   })
 
   it('merges session sampling with per-key timestamps', () => {

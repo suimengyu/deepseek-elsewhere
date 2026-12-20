@@ -39,7 +39,14 @@ import {
   useModelDrawer,
 } from './sessionDrawerState.js'
 import { SamplingControls } from './SamplingControls.js'
-import { hasSampling, mergeSampling } from './sampling.js'
+import {
+  SAMPLING_FIELDS,
+  clearSamplingField,
+  countSampling,
+  hasSampling,
+  mergeSampling,
+  type SamplingField,
+} from './sampling.js'
 import type { ReasoningEffort, SamplingParams } from './types.js'
 import { SettingsSwitch } from '../SettingsSwitch.js'
 import styles from './ModelSessionDrawer.module.css'
@@ -112,41 +119,24 @@ const ModelSessionDrawerContent = () => {
   const sessionSampling = activeId !== null ? session?.sampling : draft.sampling
   const effectiveSampling = mergeSampling(sessionSampling, globalSampling)
   const samplingOverride = hasSampling(sessionSampling)
-  const samplingSources = {
-    temperature:
-      sessionSampling?.temperature !== undefined
+  const samplingSources = Object.fromEntries(
+    SAMPLING_FIELDS.map((field) => [
+      field,
+      sessionSampling?.[field] !== undefined
         ? 'session'
-        : globalSampling.temperature !== undefined
+        : globalSampling[field] !== undefined
           ? 'global'
           : 'default',
-    topP:
-      sessionSampling?.topP !== undefined
-        ? 'session'
-        : globalSampling.topP !== undefined
-          ? 'global'
-          : 'default',
-  } as const
-  const samplingSummary = samplingOverride
-    ? [
-        sessionSampling?.temperature !== undefined
-          ? `T ${sessionSampling.temperature.toFixed(1)}`
-          : '',
-        sessionSampling?.topP !== undefined ? `P ${sessionSampling.topP.toFixed(2)}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : hasSampling(globalSampling)
-      ? tx('跟随全局（{values}）', 'Follow global ({values})', {
-          values: [
-            globalSampling.temperature !== undefined
-              ? `T ${globalSampling.temperature.toFixed(1)}`
-              : '',
-            globalSampling.topP !== undefined ? `P ${globalSampling.topP.toFixed(2)}` : '',
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        })
-      : tx('跟随模型默认', 'Model default')
+    ])
+  ) as Partial<Record<SamplingField, 'session' | 'global' | 'default'>>
+  const sessionSamplingCount = countSampling(sessionSampling)
+  const globalSamplingCount = countSampling(globalSampling)
+  const samplingSummary =
+    sessionSamplingCount > 0
+      ? tx('已自定义 {count} 项', '{count} customized', { count: sessionSamplingCount })
+      : globalSamplingCount > 0
+        ? tx('跟随全局（{count} 项）', 'Follow global ({count})', { count: globalSamplingCount })
+        : tx('跟随模型默认', 'Model default')
 
   const handlePromptChange = (override: SessionPromptOverride) => {
     if (activeId !== null) {
@@ -168,6 +158,15 @@ const ModelSessionDrawerContent = () => {
     const next: SamplingParams = { ...(sessionSampling ?? {}), [field]: value }
     if (activeId !== null) {
       updateSessionSampling(activeId, next)
+    } else {
+      setDraftSampling(next)
+    }
+  }
+
+  const handleSamplingClear = (field: SamplingField) => {
+    const next = clearSamplingField(sessionSampling ?? {}, field)
+    if (activeId !== null) {
+      updateSessionSampling(activeId, hasSampling(next) ? next : undefined)
     } else {
       setDraftSampling(next)
     }
@@ -430,6 +429,7 @@ const ModelSessionDrawerContent = () => {
                     value={effectiveSampling}
                     sources={samplingSources}
                     onChange={handleSamplingChange}
+                    onClear={handleSamplingClear}
                     onReset={samplingOverride ? handleSamplingReset : undefined}
                     resetLabel={
                       hasSampling(globalSampling)
@@ -440,8 +440,8 @@ const ModelSessionDrawerContent = () => {
                 </div>
                 <p className={styles.samplingHint}>
                   {tx(
-                    '开启思考时，部分接口会忽略或不接受采样参数。',
-                    'Some endpoints ignore or reject sampling parameters when thinking is enabled.'
+                    '不同协议和模型支持的参数不同；开启思考时，部分接口会忽略或不接受采样参数。',
+                    'Different protocols and models support different fields; some endpoints ignore or reject sampling parameters when thinking is enabled.'
                   )}
                 </p>
               </div>

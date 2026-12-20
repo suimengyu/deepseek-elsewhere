@@ -12,7 +12,7 @@ import { setSampling, useSettings } from '../../services/settings.js'
 import { setTitleModel, useElsewherePrefs } from '../preferences.js'
 import { useText } from '../text.js'
 import { SamplingControls } from './SamplingControls.js'
-import { hasSampling } from './sampling.js'
+import { clearSamplingField, hasSampling } from './sampling.js'
 import {
   addCustomProvider,
   addManualModel,
@@ -166,6 +166,7 @@ export const ModelProviderListView = ({
           <SamplingControls
             value={sampling}
             onChange={(field, value) => setSampling({ ...sampling, [field]: value })}
+            onClear={(field) => setSampling(clearSamplingField(sampling, field))}
             onReset={hasSampling(sampling) ? () => setSampling({}) : undefined}
             resetLabel={tx('恢复模型默认', 'Reset to model default')}
           />
@@ -174,6 +175,10 @@ export const ModelProviderListView = ({
           {tx(
             '未在会话中单独设置时使用；留空则使用模型默认值。',
             'Used unless a session overrides them. Empty fields use the model default.'
+          )}{' '}
+          {tx(
+            '不同协议和模型支持的参数不同，不支持的参数会自动移除。',
+            'Different protocols and models support different fields; unsupported fields are removed automatically.'
           )}
         </p>
       </section>

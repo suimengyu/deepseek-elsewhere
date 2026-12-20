@@ -4,6 +4,11 @@ import {
 } from '../../elsewhere/tools/systemTime.js'
 import type { ChatApiFormat } from './chatConfig.js'
 import { officialReasoningEffort } from './reasoning.js'
+import {
+  ALL_SAMPLING_FIELDS,
+  OFFICIAL_DEEPSEEK_SAMPLING_FIELDS,
+  samplingFieldsFor,
+} from './sampling.js'
 import type {
   ClientToolUseBlockParam,
   CreateMessageRequest,
@@ -225,12 +230,10 @@ export const openAIRequest = (
   const sampling =
     deepSeek && thinkingEnabled
       ? {}
-      : {
-          ...(body.sampling?.temperature !== undefined
-            ? { temperature: body.sampling.temperature }
-            : {}),
-          ...(body.sampling?.topP !== undefined ? { top_p: body.sampling.topP } : {}),
-        }
+      : samplingFieldsFor(
+          body.sampling,
+          deepSeek ? OFFICIAL_DEEPSEEK_SAMPLING_FIELDS : ALL_SAMPLING_FIELDS
+        )
 
   if (format === 'chat') {
     return {
