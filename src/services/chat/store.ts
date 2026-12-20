@@ -59,9 +59,11 @@ import {
   consumeDraftSessionConfig,
   resetDraftSessionConfig,
 } from '../../elsewhere/models/sessionDrawerState.js'
+import { hasSampling, mergeSampling, normalizeSampling } from '../../elsewhere/models/sampling.js'
 import type {
   ActiveModelRef,
   ReasoningEffort,
+  SamplingParams,
 } from '../../elsewhere/models/types.js'
 import {
   buildMemorySystemPromptBlock,
@@ -946,6 +948,25 @@ export const updateSessionReasoningEffort = (
   emitSyncLocalChange('chats')
 }
 
+export const updateSessionSampling = (
+  sessionId: string,
+  sampling: SamplingParams | undefined
+) => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return
+  }
+  const normalized = sampling ? normalizeSampling(sampling) : undefined
+  updateSession(sessionId, (session) =>
+    withUpdatedSessionSetting(
+      session,
+      'sampling',
+      normalized && hasSampling(normalized) ? normalized : undefined
+    )
+  )
+  persist(sessionId)
+  emitSyncLocalChange('chats')
+}
+
 /**
  * 删除会话；本地原件仅在没有其他会话引用时清理。远端文件不删：导入、编辑、重新生成都会复用同一个附件，
  * 同一服务端文件可能被多个会话引用，不维护引用计数。
@@ -1072,6 +1093,7 @@ export const sendMessage = (targetSessionId: string | null) => {
       modelRef: useModelProviders.getState().activeModel,
       promptOverride: draftConfig.promptOverride,
       reasoningEffort: draftConfig.reasoningEffort,
+      ...(hasSampling(draftConfig.sampling) ? { sampling: draftConfig.sampling } : {}),
       memoryEnabled: draftConfig.memoryEnabled,
     }
     sessionId = session.id
@@ -1862,6 +1884,10 @@ ${memoryPromptBlock}` : baseSystem
           estimatedInput += Math.ceil(memoryPromptBlock.length / 4)
         }
         const requestTitle = deepSeekExtensions && titleRequests.has(controller)
+        const sampling = mergeSampling(
+          activeSession?.sampling,
+          useSettings.getState().sampling
+        )
         const body: CreateMessageRequest = {
           model: requestModel,
           max_tokens: requestMaxOutput,
@@ -1869,6 +1895,7 @@ ${memoryPromptBlock}` : baseSystem
           messages,
           thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
           reasoningEffort: activeSession?.reasoningEffort ?? 'auto',
+          ...(hasSampling(sampling) ? { sampling } : {}),
           ...(useExternalTools
             ? {
                 ...(deepSeekExtensions ? { safety_check: SAFETY_CHECK } : {}),

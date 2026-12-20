@@ -341,9 +341,16 @@ export const mergeSessions = (
   const modelRef = selectSetting('modelRef')
   const promptOverride = selectSetting('promptOverride')
   const reasoningEffort = selectSetting('reasoningEffort')
+  const sampling = selectSetting('sampling')
   const memoryEnabled = selectSetting('memoryEnabled')
 
-  const SETTING_KEYS = ['modelRef', 'promptOverride', 'reasoningEffort', 'memoryEnabled'] as const
+  const SETTING_KEYS = [
+    'modelRef',
+    'promptOverride',
+    'reasoningEffort',
+    'sampling',
+    'memoryEnabled',
+  ] as const
   const sessionSettingsUpdatedAt: Partial<Record<SessionSettingKey, number>> = {}
   for (const key of SETTING_KEYS) {
     const max = Math.max(
@@ -362,6 +369,7 @@ export const mergeSessions = (
     !sameMetaValue(modelRef, localInput.modelRef) ||
     !sameMetaValue(promptOverride, localInput.promptOverride) ||
     reasoningEffort !== localInput.reasoningEffort ||
+    !sameMetaValue(sampling, localInput.sampling) ||
     memoryEnabled !== localInput.memoryEnabled ||
     !sameMetaValue(
       Object.keys(sessionSettingsUpdatedAt).length > 0 ? sessionSettingsUpdatedAt : undefined,
@@ -671,6 +679,7 @@ export const mergeSessions = (
     ...(modelRef ? { modelRef } : {}),
     ...(promptOverride ? { promptOverride } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(sampling ? { sampling } : {}),
     ...(memoryEnabled !== undefined ? { memoryEnabled } : {}),
     ...(Object.keys(sessionSettingsUpdatedAt).length > 0 ? { sessionSettingsUpdatedAt } : {}),
   }

@@ -4,6 +4,8 @@ import { getSystemLocale, isLocale, type Locale, type LocalePreference } from '.
 import { DEFAULT_CHAT_CONFIG, readChatConfig, type ChatConfig } from './api/chatConfig.js'
 import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
+import { normalizeSampling } from '../elsewhere/models/sampling.js'
+import type { SamplingParams } from '../elsewhere/models/types.js'
 import {
   emitSyncLocalChange,
   touchCredential,
@@ -39,6 +41,8 @@ type Settings = {
   fontSize: number | null
   foldThinking: boolean
   pinnedSessions: string[]
+  /** 全局默认采样参数；字段缺省时使用模型默认值。 */
+  sampling: SamplingParams
 }
 
 const KEYS = {
@@ -56,6 +60,7 @@ const KEYS = {
   fontSize: 'replica:font-size',
   foldThinking: 'replica:fold-thinking',
   pinnedSessions: 'replica:pinned-sessions',
+  sampling: 'replica:sampling',
 } as const
 
 const read = (key: string) => {
@@ -125,6 +130,14 @@ const initialPinnedSessions = (): string[] => {
   }
 }
 
+const initialSampling = (): SamplingParams => {
+  try {
+    return normalizeSampling(JSON.parse(read(KEYS.sampling) ?? 'null'))
+  } catch {
+    return {}
+  }
+}
+
 const initialLocation = (): UserLocation | null => {
   try {
     const location = normalizeLocation(JSON.parse(read(KEYS.location) ?? 'null'))
@@ -168,6 +181,7 @@ export const useSettings = create<Settings>(() => ({
   fontSize: initialFontSize(),
   foldThinking: read(KEYS.foldThinking) !== 'false',
   pinnedSessions: initialPinnedSessions(),
+  sampling: initialSampling(),
 }))
 
 export const setAccountProfile = (accountProfile: AccountProfile) => {
@@ -215,6 +229,13 @@ export const setFoldThinking = (foldThinking: boolean) => {
   touchSettingsDomain('prefs')
   emitSyncLocalChange('settings')
 }
+
+export const setSampling = (sampling: SamplingParams) => {
+  const normalized = normalizeSampling(sampling)
+  write(KEYS.sampling, Object.keys(normalized).length > 0 ? JSON.stringify(normalized) : null)
+  useSettings.setState({ sampling: normalized })
+}
+
 export const setLocation = (value: UserLocation | null) => {
   const location = normalizeLocation(value)
   write(KEYS.location, location ? JSON.stringify(location) : null)

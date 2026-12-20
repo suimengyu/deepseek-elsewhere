@@ -30,3 +30,9 @@ export type ActiveModelRef = {
 }
 
 export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high'
+
+/** 采样参数；未设置表示跟随全局或模型默认。 */
+export type SamplingParams = {
+  temperature?: number
+  topP?: number
+}

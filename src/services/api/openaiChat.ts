@@ -222,6 +222,15 @@ export const openAIRequest = (
     body.reasoningEffort && body.reasoningEffort !== 'auto' ? body.reasoningEffort : 'medium'
   const officialEffort = thinkingEnabled ? officialReasoningEffort(body.reasoningEffort) : undefined
   const maxTokensField = options.maxTokensField ?? 'max_completion_tokens'
+  const sampling =
+    deepSeek && thinkingEnabled
+      ? {}
+      : {
+          ...(body.sampling?.temperature !== undefined
+            ? { temperature: body.sampling.temperature }
+            : {}),
+          ...(body.sampling?.topP !== undefined ? { top_p: body.sampling.topP } : {}),
+        }
 
   if (format === 'chat') {
     return {
@@ -237,6 +246,7 @@ export const openAIRequest = (
             [maxTokensField]: body.max_tokens,
             ...(thinkingEnabled ? { reasoning_effort: customEffort } : {}),
           }),
+      ...sampling,
     }
   }
   return {
@@ -258,6 +268,7 @@ export const openAIRequest = (
             },
           }
         : {}),
+    ...sampling,
     store: false,
   }
 }

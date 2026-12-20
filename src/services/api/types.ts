@@ -4,7 +4,7 @@
  * 声明联网工具、开启高级审核或启用自动标题时进入扩展模式。
  */
 
-import type { ReasoningEffort } from '../../elsewhere/models/types.js'
+import type { ReasoningEffort, SamplingParams } from '../../elsewhere/models/types.js'
 
 export type ChatModel = string
 
@@ -225,6 +225,8 @@ export type CreateMessageRequest = {
   messages: MessageParam[]
   thinking: { type: 'enabled' | 'disabled' }
   reasoningEffort?: ReasoningEffort
+  /** 采样参数；字段缺省时使用服务端默认值。 */
+  sampling?: SamplingParams
   tools?: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
   clientTools?: ClientToolSchema[]
   safety_check?: { level: 'low' }

@@ -2,6 +2,7 @@ import type { TranslationMessage } from '../../i18n/index.js'
 import type {
   ActiveModelRef,
   ReasoningEffort,
+  SamplingParams,
 } from '../../elsewhere/models/types.js'
 import type { SessionPromptOverride } from '../../elsewhere/prompts/types.js'
 import type { ClientToolCallBlock } from '../../elsewhere/tools/types.js'
@@ -143,13 +144,20 @@ export type Session = {
   modelRef?: ActiveModelRef
   promptOverride?: SessionPromptOverride
   reasoningEffort?: ReasoningEffort
+  /** 会话级采样参数；缺省字段跟随全局设置。 */
+  sampling?: SamplingParams
   /** 会话级记忆开关；缺省按全局开关处理。 */
   memoryEnabled?: boolean
   /** 会话级偏好键的逐键编辑时间戳；不依赖 updatedAt，避免扰动排序与墓碑语义。 */
   sessionSettingsUpdatedAt?: Partial<Record<SessionSettingKey, number>>
 }
 
-export type SessionSettingKey = 'modelRef' | 'promptOverride' | 'reasoningEffort' | 'memoryEnabled'
+export type SessionSettingKey =
+  | 'modelRef'
+  | 'promptOverride'
+  | 'reasoningEffort'
+  | 'sampling'
+  | 'memoryEnabled'
 
 /** 会话列表元数据；消息只在打开会话时加载。 */
 export type SessionSummary = Pick<Session, 'id' | 'title' | 'createdAt' | 'updatedAt'>

@@ -405,6 +405,24 @@
   gap: 8px;
 }
 
+.samplingSummary {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.samplingBody {
+  padding: 2px 4px 0;
+}
+
+.samplingHint {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .effortBtn {
   height: 36px;
   border: 1px solid transparent;

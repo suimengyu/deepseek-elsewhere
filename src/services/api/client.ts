@@ -109,6 +109,13 @@ const anthropicHeaders = (apiKey: string, beta: boolean): Record<string, string>
   ...(beta ? { 'anthropic-beta': FILES_BETA } : {}),
 })
 
+const samplingFields = (
+  sampling: CreateMessageRequest['sampling']
+): { temperature?: number; top_p?: number } => ({
+  ...(sampling?.temperature !== undefined ? { temperature: sampling.temperature } : {}),
+  ...(sampling?.topP !== undefined ? { top_p: sampling.topP } : {}),
+})
+
 /** 用 GET /models 校验 API Key（不产生费用） */
 export const verifyApiKey = async (apiKey: string, signal?: AbortSignal): Promise<void> => {
   await request(`${API_ORIGIN}/models`, {
@@ -174,6 +181,7 @@ export const serializeOfficialAnthropicBody = (body: CreateMessageRequest) => {
     messages,
     thinking,
     reasoningEffort,
+    sampling,
     tools,
     clientTools,
     safety_check,
@@ -210,6 +218,7 @@ export const serializeOfficialAnthropicBody = (body: CreateMessageRequest) => {
     messages: officialMessages,
     thinking,
     ...(officialEffort ? { output_config: { effort: officialEffort } } : {}),
+    ...(thinking.type === 'enabled' ? {} : samplingFields(sampling)),
     ...(safety_check ? { safety_check } : {}),
     ...(title ? { title } : {}),
   }
@@ -531,6 +540,7 @@ export const customMessagesRequest = ({
   clientTools,
   thinking,
   reasoningEffort,
+  sampling,
 }: CreateMessageRequest) => {
   const thinkingEnabled = thinking.type === 'enabled'
   const budgetTokens = resolveAnthropicThinkingBudget(reasoningEffort)
@@ -584,7 +594,7 @@ export const customMessagesRequest = ({
     messages: serializedMessages,
     ...(thinkingEnabled
       ? { thinking: { type: 'enabled' as const, budget_tokens: budgetTokens } }
-      : {}),
+      : samplingFields(sampling)),
     ...(clientTools?.length
       ? {
           tools: clientTools.map((tool) => ({

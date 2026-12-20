@@ -15,8 +15,10 @@ import {
   updateSessionModelRef,
   updateSessionPromptOverride,
   updateSessionReasoningEffort,
+  updateSessionSampling,
   useChatStore,
 } from '../../services/chat/store.js'
+import { useSettings } from '../../services/settings.js'
 import { useMemoryStore } from '../memory/config.js'
 import { useSystemPrompts } from '../prompts/config.js'
 import type { SessionPromptOverride } from '../prompts/types.js'
@@ -31,11 +33,14 @@ import {
   setDraftMemoryEnabled,
   setDraftPromptOverride,
   setDraftReasoningEffort,
+  setDraftSampling,
   setModelDrawerTab,
   useDraftSessionConfig,
   useModelDrawer,
 } from './sessionDrawerState.js'
-import type { ReasoningEffort } from './types.js'
+import { SamplingControls } from './SamplingControls.js'
+import { hasSampling, mergeSampling } from './sampling.js'
+import type { ReasoningEffort, SamplingParams } from './types.js'
 import { SettingsSwitch } from '../SettingsSwitch.js'
 import styles from './ModelSessionDrawer.module.css'
 
@@ -84,6 +89,7 @@ const ModelSessionDrawerContent = () => {
   )
   const draft = useDraftSessionConfig()
   const memoryGlobalEnabled = useMemoryStore((state) => state.config.enabled)
+  const globalSampling = useSettings((state) => state.sampling)
 
   useAndroidBackInterception(true)
 
@@ -103,6 +109,44 @@ const ModelSessionDrawerContent = () => {
     activeId !== null ? (session?.reasoningEffort ?? 'auto') : draft.reasoningEffort
   const currentMemoryEnabled =
     activeId !== null ? session?.memoryEnabled === true : draft.memoryEnabled
+  const sessionSampling = activeId !== null ? session?.sampling : draft.sampling
+  const effectiveSampling = mergeSampling(sessionSampling, globalSampling)
+  const samplingOverride = hasSampling(sessionSampling)
+  const samplingSources = {
+    temperature:
+      sessionSampling?.temperature !== undefined
+        ? 'session'
+        : globalSampling.temperature !== undefined
+          ? 'global'
+          : 'default',
+    topP:
+      sessionSampling?.topP !== undefined
+        ? 'session'
+        : globalSampling.topP !== undefined
+          ? 'global'
+          : 'default',
+  } as const
+  const samplingSummary = samplingOverride
+    ? [
+        sessionSampling?.temperature !== undefined
+          ? `T ${sessionSampling.temperature.toFixed(1)}`
+          : '',
+        sessionSampling?.topP !== undefined ? `P ${sessionSampling.topP.toFixed(2)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : hasSampling(globalSampling)
+      ? tx('跟随全局（{values}）', 'Follow global ({values})', {
+          values: [
+            globalSampling.temperature !== undefined
+              ? `T ${globalSampling.temperature.toFixed(1)}`
+              : '',
+            globalSampling.topP !== undefined ? `P ${globalSampling.topP.toFixed(2)}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        })
+      : tx('跟随模型默认', 'Model default')
 
   const handlePromptChange = (override: SessionPromptOverride) => {
     if (activeId !== null) {
@@ -117,6 +161,23 @@ const ModelSessionDrawerContent = () => {
       updateSessionReasoningEffort(activeId, effort)
     } else {
       setDraftReasoningEffort(effort)
+    }
+  }
+
+  const handleSamplingChange = (field: keyof SamplingParams, value: number) => {
+    const next: SamplingParams = { ...(sessionSampling ?? {}), [field]: value }
+    if (activeId !== null) {
+      updateSessionSampling(activeId, next)
+    } else {
+      setDraftSampling(next)
+    }
+  }
+
+  const handleSamplingReset = () => {
+    if (activeId !== null) {
+      updateSessionSampling(activeId, undefined)
+    } else {
+      setDraftSampling({})
     }
   }
 
@@ -358,6 +419,31 @@ const ModelSessionDrawerContent = () => {
                     )
                   })}
                 </div>
+              </div>
+              <div className={styles.sectionBlock}>
+                <div className={styles.sectionHeader}>
+                  <span className={styles.sectionTitle}>{tx('采样参数', 'Sampling')}</span>
+                  <span className={styles.samplingSummary}>{samplingSummary}</span>
+                </div>
+                <div className={styles.samplingBody}>
+                  <SamplingControls
+                    value={effectiveSampling}
+                    sources={samplingSources}
+                    onChange={handleSamplingChange}
+                    onReset={samplingOverride ? handleSamplingReset : undefined}
+                    resetLabel={
+                      hasSampling(globalSampling)
+                        ? tx('跟随全局', 'Follow global')
+                        : tx('恢复模型默认', 'Reset to model default')
+                    }
+                  />
+                </div>
+                <p className={styles.samplingHint}>
+                  {tx(
+                    '开启思考时，部分接口会忽略或不接受采样参数。',
+                    'Some endpoints ignore or reject sampling parameters when thinking is enabled.'
+                  )}
+                </p>
               </div>
               <div className={styles.sectionBlock}>
                 <div className={styles.memoryRow}>

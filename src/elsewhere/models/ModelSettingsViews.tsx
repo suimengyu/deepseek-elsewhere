@@ -8,9 +8,11 @@ import {
 import { Modal } from '../../components/base/Modal.js'
 import { Select } from '../../components/base/Select.js'
 import { CHAT_API_FORMATS, type ChatApiFormat } from '../../services/api/chatConfig.js'
-import { useSettings } from '../../services/settings.js'
+import { setSampling, useSettings } from '../../services/settings.js'
 import { setTitleModel, useElsewherePrefs } from '../preferences.js'
 import { useText } from '../text.js'
+import { SamplingControls } from './SamplingControls.js'
+import { hasSampling } from './sampling.js'
 import {
   addCustomProvider,
   addManualModel,
@@ -46,6 +48,7 @@ export const ModelProviderListView = ({
   const tx = useText()
   const providers = useModelProviders((state) => state.providers)
   const officialApiKey = useSettings((state) => state.apiKey)
+  const sampling = useSettings((state) => state.sampling)
   const titleModel = useElsewherePrefs((state) => state.titleModel)
   const [titleDraft, setTitleDraft] = useState(titleModel)
 
@@ -145,6 +148,32 @@ export const ModelProviderListView = ({
           {tx(
             '留空时默认使用当前对话模型自动生成会话标题。',
             'Leaves blank to follow the active chat model when generating titles.'
+          )}
+        </p>
+      </section>
+
+      <section className={styles.group}>
+        {variant === 'android' ? (
+          <div className={styles.sectionLabel}>{tx('默认采样参数', 'Default sampling')}</div>
+        ) : (
+          <div className={styles.sectionHeaderRow}>
+            <span className={styles.sectionLabelInline}>
+              {tx('默认采样参数', 'Default sampling')}
+            </span>
+          </div>
+        )}
+        <div className={styles.card}>
+          <SamplingControls
+            value={sampling}
+            onChange={(field, value) => setSampling({ ...sampling, [field]: value })}
+            onReset={hasSampling(sampling) ? () => setSampling({}) : undefined}
+            resetLabel={tx('恢复模型默认', 'Reset to model default')}
+          />
+        </div>
+        <p className={styles.caption}>
+          {tx(
+            '未在会话中单独设置时使用；留空则使用模型默认值。',
+            'Used unless a session overrides them. Empty fields use the model default.'
           )}
         </p>
       </section>
